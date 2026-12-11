@@ -31,6 +31,11 @@ typedef struct Cpu {
 #define RC_CYCLES(n) (c->cycles += (n))
 #define RC_CHECK() do { if (c->cycles >= c->next_event) recomp_event(c); } while (0)
 
+/* Runtime hooks: called on entry to the game functions listed in config/hooks.txt
+ * (ids in the generated recomp_hooks.h). The hook's global is `arg` when ind is
+ * FFFFFFFF, otherwise the word at `arg` plus `ind`. */
+void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind);
+
 typedef void (*RecompFunc)(Cpu *c);
 
 typedef struct RecompFuncEntry {
@@ -102,6 +107,19 @@ static inline void mem_w8(uint32_t a, uint32_t v) {
 }
 
 /* Unaligned word access (lwl/lwr/swl/swr), little-endian R3000 semantics. */
+#ifdef RC_WATCH
+/* Watch build: report stores (diag.c) with the recompiled function's name,
+ * which carries the original MIPS address. */
+void rc_watch_store(uint32_t a, int size, uint32_t v, const char *fn);
+/* Wrappers evaluate each argument once (values may come from hardware reads). */
+static inline void mem_w32_watch(uint32_t a, uint32_t v, const char *fn) { rc_watch_store(a, 4, v, fn); mem_w32(a, v); }
+static inline void mem_w16_watch(uint32_t a, uint32_t v, const char *fn) { rc_watch_store(a, 2, v, fn); mem_w16(a, v); }
+static inline void mem_w8_watch(uint32_t a, uint32_t v, const char *fn) { rc_watch_store(a, 1, v, fn); mem_w8(a, v); }
+#define mem_w32(a, v) mem_w32_watch((a), (v), __func__)
+#define mem_w16(a, v) mem_w16_watch((a), (v), __func__)
+#define mem_w8(a, v) mem_w8_watch((a), (v), __func__)
+#endif
+
 static inline uint32_t mem_lwl(uint32_t a, uint32_t rt) {
     uint32_t w = mem_r32(a & ~3u), sh = (3 - (a & 3)) * 8;
     return (rt & (0x00FFFFFFu >> (24 - sh))) | (w << sh);

@@ -51,6 +51,10 @@ Options: `--headless` (no window), `--frames N` (stop after N frames), `--dump F
 default `acrecomp.ini`), `--stall N` (headless: stop if the picture is unchanged for N frames
 after the last `--press`, default 500, 0 = off), `--trace` (log hardware and BIOS activity
 to stderr), `--trace-from N` (start tracing at frame N). `--press F:BUTTON:N` holds for N frames.
+For finding game variables: `--ramdump F:FILE` (save RAM at frame F), `--aim F:DX:DY:N`
+(scripted mouse movement), and the watch build (`tools\build.cmd watch`, then run
+`build\clang-cl-watch\Release\acrecomp.exe` with `AC_WATCH=ADDR[:LEN]` set) which
+prints every game store to that address with the function that made it.
 
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
 for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps repeating.
@@ -61,22 +65,27 @@ run; put a `card2.mcd` next to it to use slot 2). They work in other emulators t
 ## Controls
 Rebind everything in `acrecomp.ini` (written with the defaults on first run).
 
-| Action | Keyboard | Gamepad |
+| Action | Keyboard + mouse | Gamepad |
 |---|---|---|
 | Move forward/back | W/S or Up/Down | left stick, d-pad |
 | Strafe (L1/R1) | A/D | left stick left/right |
-| Turn | Q/E or Left/Right | right stick left/right (proportional) |
-| Look up/down (L2/R2) | R/F | right stick up/down (proportional) |
+| Turn | mouse, or Q/E / Left/Right | right stick left/right |
+| Look up/down (L2/R2) | mouse, or R/F | right stick up/down |
 | Boost (Cross) | Space | A, LB |
-| Right weapon (Square) | J | X, RT |
-| Left weapon (Triangle) | K | Y, LT |
-| Switch weapon (Circle) | L | B, RB |
+| Right weapon (Square) | left mouse button, J | X, RT |
+| Left weapon (Triangle) | right mouse button, K | Y, LT |
+| Switch weapon (Circle) | wheel, middle button, L | B, RB |
 | Start / Select | Enter / Backspace | Start / Back |
+
+Click in the window to capture the mouse for aiming; Esc releases it. In missions the
+mouse and the right stick aim directly and smoothly (not as button presses); set
+`sensitivity`/`invert_y` under `[mouse]` and `stick_turn_speed`/`stick_look_speed` under
+`[options]` (`stick_aim = buttons` restores the d-pad style).
 
 Hold Tab to fast-forward. The game pauses while its window is minimised or in the
 background (`pause_unfocused = false` in the ini to turn that off). Gamepads can be
 plugged in at any time; `invert_look` and `deadzone` are in the ini.
 
-Status: playable with keyboard or gamepad: intro movie, menus, pilot name, memory card saves, and
+Status: playable with keyboard and mouse or gamepad: intro movie, menus, pilot name, memory card saves, and
 missions with full sound (SPU effects, reverb, XA music). Software renderer at the original
 resolution. See [docs/PLAN.md](docs/PLAN.md).

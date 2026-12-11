@@ -15,6 +15,8 @@
  *     --stall N        headless: stop (exit 4) if the picture is unchanged for N frames
  *                      after the last --press (default 500; 0 = never)
  *     --config FILE    controls file (default acrecomp.ini, written on first run)
+ *     --aim F:DX:DY:N  move the mouse by DX,DY counts each frame for N frames (tests)
+ *     --ramdump F:FILE save main RAM to FILE at frame F (for finding game variables)
  *     --trace          log hardware and BIOS activity
  */
 #include <SDL3/SDL.h>
@@ -37,6 +39,8 @@ extern int g_stall_frames;
 void diag_start_watchdog(void);
 void input_init(const char *ini_path);
 int host_add_press(const char *spec);
+int host_add_ramdump(const char *spec);
+int host_add_aim(const char *spec);
 
 int main(int argc, char **argv) {
     const char *exe = NULL, *cue = NULL, *saves_dir = "saves", *config = "acrecomp.ini";
@@ -59,6 +63,12 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) g_wav_path = argv[++i];
         else if (!strcmp(argv[i], "--mute")) g_mute = 1;
         else if (!strcmp(argv[i], "--config") && i + 1 < argc) config = argv[++i];
+        else if (!strcmp(argv[i], "--aim") && i + 1 < argc) {
+            if (!host_add_aim(argv[++i])) { fprintf(stderr, "bad --aim %s\n", argv[i]); return 2; }
+        }
+        else if (!strcmp(argv[i], "--ramdump") && i + 1 < argc) {
+            if (!host_add_ramdump(argv[++i])) { fprintf(stderr, "bad --ramdump %s\n", argv[i]); return 2; }
+        }
         else if (!strcmp(argv[i], "--stall") && i + 1 < argc) g_stall_frames = atoi(argv[++i]);
     }
 

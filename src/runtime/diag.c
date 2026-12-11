@@ -104,3 +104,24 @@ void diag_start_watchdog(void) {
     SDL_Thread *t = SDL_CreateThread(watchdog, "watchdog", NULL);
     if (t) SDL_DetachThread(t);
 }
+
+/* ---- store watching (watch build only) ------------------------------------------ */
+
+#ifdef RC_WATCH
+/* AC_WATCH=ADDR[:LEN] (hex): print every game store that touches the range,
+ * from frame AC_WATCH_FROM on (default 0), at most 2000 lines. */
+void rc_watch_store(uint32_t a, int size, uint32_t v, const char *fn) {
+    static int init, from, lines;
+    static uint32_t lo, hi;
+    if (!init) {
+        init = 1;
+        const char *w = getenv("AC_WATCH"), *f = getenv("AC_WATCH_FROM");
+        if (w) { unsigned len = 2; lo = (uint32_t)strtoul(w, NULL, 16); const char *c = strchr(w, ':'); if (c) len = (unsigned)strtoul(c + 1, NULL, 16); hi = lo + len; lo &= 0x1FFFFFFF; hi &= 0x1FFFFFFF; }
+        if (f) from = atoi(f);
+    }
+    uint32_t p = a & 0x1FFFFFFF;
+    if (p + (uint32_t)size <= lo || p >= hi || frames_seen < from || lines >= 2000) return;
+    lines++;
+    fprintf(stderr, "[watch] frame %d %s wrote%d %08X = %X (ra=%08X)\n", frames_seen, fn, size * 8, a, v, g_cpu ? g_cpu->r[31] : 0);
+}
+#endif

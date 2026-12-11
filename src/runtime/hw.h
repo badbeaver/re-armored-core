@@ -123,6 +123,13 @@ uint16_t input_buttons(void);
 void input_gamepad_added(uint32_t id);
 void input_gamepad_removed(uint32_t id);
 extern int g_pause_unfocused;
+void input_mouse_buttons(uint32_t sdl_mask);
+void input_mouse_wheel(void);
+
+/* Direct aim (aim.c). */
+int aim_active(void);
+void aim_mouse(float dx, float dy);
+void aim_vblank(void);
 
 /* Host. */
 int host_poll(void);                /* returns nonzero when the user closed the window */

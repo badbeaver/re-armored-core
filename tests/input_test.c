@@ -8,6 +8,14 @@ void input_init(const char *ini_path);
 uint16_t input_buttons(void);
 void input_gamepad_added(uint32_t id);
 
+/* aim.c stand-ins: record what direct stick aim sends */
+float g_mouse_sens = 1.0f;
+int g_mouse_invert;
+static int in_control;
+static float got_yaw, got_pitch;
+int aim_active(void) { return in_control; }
+void aim_rate(float yaw, float pitch) { got_yaw += yaw; got_pitch += pitch; }
+
 
 enum { B_UP = 4, B_RIGHT = 5, B_DOWN = 6, B_LEFT = 7, B_L2 = 8, B_R2 = 9, B_L1 = 10, B_R1 = 11,
        B_TRIANGLE = 12, B_CIRCLE = 13, B_CROSS = 14, B_SQUARE = 15 };
@@ -81,6 +89,24 @@ int main(int argc, char **argv) {
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, 32767);
     SDL_UpdateJoysticks();
     check("right stick down -> r2 (look down)", pressed(input_buttons(), B_R2), 1);
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, 0);
+
+    /* in control: the right stick aims directly instead of pressing buttons */
+    in_control = 1;
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTX, -32768);
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, 32767);
+    SDL_UpdateJoysticks();
+    b = input_buttons();
+    check("direct aim: no turn button", pressed(b, B_LEFT), 0);
+    check("direct aim: full left turns left at full speed", (int)got_yaw, 20);
+    check("direct aim: full down looks down at full speed", (int)got_pitch, 16);
+    got_yaw = got_pitch = 0;
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTX, -16384);
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, 0);
+    SDL_UpdateJoysticks();
+    input_buttons();
+    printf("     half left stick: turn rate %.2f of 20\n", got_yaw);
+    check("direct aim: half push turns slower (curve)", got_yaw > 2 && got_yaw < 8, 1);
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     SDL_Quit();

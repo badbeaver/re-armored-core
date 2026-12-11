@@ -1,0 +1,14 @@
+# Runtime hooks: NAME MODULE ADDRESS [GLOBAL]. rc_hook() (src/runtime/aim.c) runs on
+# entry to the function. GLOBAL is an address, or *PTR+OFF (the address stored at PTR,
+# plus OFF). Engines 206-208 were built separately, so each lists its own copy.
+#
+# player: the player AC's per-frame update (a0 = player object; heading at +0x12).
+#         It runs the current state routine (+0x4C); the turning routine itself
+#         (ov206 80079E58) only runs while a turn button is held.
+player ov206 80079030
+player ov207 80077E50
+player ov208 80077C70
+# look: the look up/down routine; GLOBAL = the look angle (speed at +2, limit +-0x300).
+look ov206 80079A30 80041828
+look ov207 80078338 *8003A358+220
+look ov208 80078158 *8003A358+220

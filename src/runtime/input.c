@@ -5,10 +5,15 @@
  * L1/R1 strafe, L2/R2 look up/down, Cross boost, Square right weapon,
  * Triangle left weapon, Circle switch weapon.
  *
- * The game only reads a digital pad, so analog sticks become d-pad/shoulder
- * presses. Axes listed in "proportional" are pulsed in proportion to the
- * deflection (a half push turns at about half speed); others are simply on
- * past the dead zone. */
+ * The game only reads a digital pad, so sticks become d-pad/shoulder presses
+ * past the dead zone. Exceptions:
+ * - stick_aim = direct (default): stick directions bound to turn (left/right)
+ *   or look (l2/r2) aim directly through aim.c whenever the player is in
+ *   control, at a speed proportional to the deflection.
+ * - Axes listed in "proportional" are otherwise pulsed in proportion to the
+ *   deflection (also the fallback for direct aim outside player control).
+ * The mouse (once captured by a click in the window) aims through aim.c;
+ * its buttons and wheel are bound in [mouse]. */
 #include "hw.h"
 
 #include <SDL3/SDL.h>
@@ -31,6 +36,16 @@ static int npaxis;
 
 static float deadzone = 0.25f;
 static int invert_look;
+static int stick_direct = 1;
+static float stick_turn_speed = 20.0f, stick_look_speed = 16.0f; /* game units per video frame */
+/* mouse: left, middle, right, x1, x2, wheel */
+static int mouse_btn[6] = {B_SQUARE, B_CIRCLE, B_TRIANGLE, -1, -1, B_CIRCLE};
+static uint32_t mouse_held;          /* SDL button mask while captured */
+static int wheel_frames;             /* wheel press still being held */
+extern float g_mouse_sens;
+extern int g_mouse_invert;
+int aim_active(void);
+void aim_rate(float yaw, float pitch);
 int g_pause_unfocused = 1;
 
 static const char *DEFAULT_INI =
@@ -64,8 +79,23 @@ static const char *DEFAULT_INI =
 "# axes pulsed in proportion to how far the stick is pushed\n"
 "proportional = rightx righty\n"
 "invert_look = false\n"
+"# direct: the right stick aims like the mouse (smooth, proportional); buttons: d-pad style\n"
+"stick_aim = direct\n"
+"stick_turn_speed = 20\n"
+"stick_look_speed = 16\n"
 "# pause the game while its window is minimised or in the background\n"
-"pause_unfocused = true\n";
+"pause_unfocused = true\n"
+"\n"
+"[mouse]\n"
+"# Click in the window to capture the mouse; Esc releases it. Moving it turns and looks.\n"
+"sensitivity = 1.0\n"
+"invert_y = false\n"
+"left = square\n"
+"right = triangle\n"
+"middle = circle\n"
+"wheel = circle\n"
+"x1 = none\n"
+"x2 = none\n";
 
 static int find_btn(const char *s) {
     for (int i = 0; i < NBTN; i++) if (!SDL_strcasecmp(s, btn_names[i])) return i;
@@ -81,8 +111,26 @@ static char *trim(char *s) {
 
 static char proportional_axes[128] = "rightx righty";
 
+static int truthy(const char *v) { return !SDL_strcasecmp(v, "true") || !strcmp(v, "1") || !SDL_strcasecmp(v, "yes"); }
+
 static void bind(const char *section, char *k, char *v) {
+    if (!strcmp(section, "mouse")) {
+        static const char *names[6] = {"left", "middle", "right", "x1", "x2", "wheel"};
+        if (!strcmp(k, "sensitivity")) { g_mouse_sens = (float)SDL_atof(v); return; }
+        if (!strcmp(k, "invert_y")) { g_mouse_invert = truthy(v); return; }
+        for (int i = 0; i < 6; i++)
+            if (!strcmp(k, names[i])) {
+                mouse_btn[i] = !SDL_strcasecmp(v, "none") ? -1 : find_btn(v);
+                if (mouse_btn[i] < 0 && SDL_strcasecmp(v, "none")) fprintf(stderr, "[input] unknown button '%s'\n", v);
+                return;
+            }
+        fprintf(stderr, "[input] unknown mouse setting '%s'\n", k);
+        return;
+    }
     if (!strcmp(section, "options")) {
+        if (!strcmp(k, "stick_aim")) { stick_direct = !SDL_strcasecmp(v, "direct"); return; }
+        if (!strcmp(k, "stick_turn_speed")) { stick_turn_speed = (float)SDL_atof(v); return; }
+        if (!strcmp(k, "stick_look_speed")) { stick_look_speed = (float)SDL_atof(v); return; }
         if (!strcmp(k, "deadzone")) deadzone = (float)SDL_atof(v);
         else if (!strcmp(k, "proportional")) SDL_strlcpy(proportional_axes, v, sizeof proportional_axes);
         else if (!strcmp(k, "invert_look")) invert_look = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
@@ -180,9 +228,21 @@ void input_gamepad_removed(uint32_t id) {
         }
 }
 
-/* Active-low PS1 button bits from keyboard and all connected gamepads (all drive pad 1). */
+/* Mouse buttons and wheel (only while the mouse is captured; host.c). */
+void input_mouse_buttons(uint32_t sdl_mask) { mouse_held = sdl_mask; }
+void input_mouse_wheel(void) { wheel_frames = 6; }
+
+static int is_aim_btn(int b) { return b == B_LEFT || b == B_RIGHT || b == B_L2 || b == B_R2; }
+
+/* Active-low PS1 button bits from keyboard, mouse and all connected gamepads
+ * (all drive pad 1). Called once per video frame. */
 uint16_t input_buttons(void) {
     uint32_t down = 0;
+    for (int i = 0; i < 5; i++)
+        if ((mouse_held & SDL_BUTTON_MASK(i + 1)) && mouse_btn[i] >= 0) down |= 1u << mouse_btn[i];
+    if (wheel_frames > 0) { wheel_frames--; if (mouse_btn[5] >= 0) down |= 1u << mouse_btn[5]; }
+    int direct = stick_direct && aim_active();
+    float yaw = 0, pitch = 0;
     const bool *k = SDL_GetKeyboardState(NULL);
     for (int i = 0; i < nkeys; i++) if (k[keys[i].key]) down |= 1u << keys[i].btn;
     for (int p = 0; p < MAXPADS; p++) {
@@ -197,11 +257,24 @@ uint16_t input_buttons(void) {
             if (v > best) best = v;
         }
         if (best <= deadzone) { paxis[i].acc = 0; continue; }
+        if (direct && is_aim_btn(paxis[i].btn)) {
+            /* smooth response: (deflection past the dead zone)^2 */
+            float t = (best - deadzone) / (1.0f - deadzone);
+            if (t > 1) t = 1;
+            t *= t;
+            int b = paxis[i].btn;
+            if (b == B_LEFT) yaw += t * stick_turn_speed;
+            else if (b == B_RIGHT) yaw -= t * stick_turn_speed;
+            else if (b == B_L2) pitch -= t * stick_look_speed;
+            else pitch += t * stick_look_speed;
+            continue;
+        }
         if (!paxis[i].proportional || best >= 0.9f) { down |= 1u << paxis[i].btn; continue; }
         /* pulse: on for a share of frames equal to the deflection past the dead zone */
         paxis[i].acc += (best - deadzone) / (0.9f - deadzone);
         if (paxis[i].acc >= 1.0f) { paxis[i].acc -= 1.0f; down |= 1u << paxis[i].btn; }
     }
+    if (yaw || pitch) aim_rate(yaw, pitch);
     /* opposite directions together confuse the game: drop both */
     if ((down & (1u << B_UP)) && (down & (1u << B_DOWN))) down &= ~((1u << B_UP) | (1u << B_DOWN));
     if ((down & (1u << B_LEFT)) && (down & (1u << B_RIGHT))) down &= ~((1u << B_LEFT) | (1u << B_RIGHT));

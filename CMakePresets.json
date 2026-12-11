@@ -13,10 +13,32 @@
         "VCPKG_TARGET_TRIPLET": "x64-windows",
         "VCPKG_INSTALLED_DIR": "${sourceDir}/build/vcpkg_installed"
       }
+    },
+    {
+      "name": "clang-cl-watch",
+      "displayName": "clang-cl with store watching (finding game variables)",
+      "inherits": "clang-cl",
+      "binaryDir": "${sourceDir}/build/clang-cl-watch",
+      "cacheVariables": {
+        "ACRECOMP_WATCH": "ON"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "debug", "configurePreset": "clang-cl", "configuration": "Debug" },
-    { "name": "release", "configurePreset": "clang-cl", "configuration": "Release" }
+    {
+      "name": "debug",
+      "configurePreset": "clang-cl",
+      "configuration": "Debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "clang-cl",
+      "configuration": "Release"
+    },
+    {
+      "name": "watch",
+      "configurePreset": "clang-cl-watch",
+      "configuration": "Release"
+    }
   ]
 }

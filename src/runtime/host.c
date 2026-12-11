@@ -70,6 +70,38 @@ static struct { int frame; int bit; int len; } presses[MAX_PRESSES];
 static int n_presses;
 static int quiet_from;       /* first frame after the last scripted press */
 
+/* --aim FRAME:DX:DY:N: move the "mouse" by DX,DY counts every frame for N frames (tests). */
+#define MAX_AIMS 64
+static struct { int frame, n; float dx, dy; } aims[MAX_AIMS];
+static int n_aims;
+int host_add_aim(const char *spec) {
+    if (n_aims >= MAX_AIMS) return 0;
+    if (sscanf(spec, "%d:%f:%f:%d", &aims[n_aims].frame, &aims[n_aims].dx, &aims[n_aims].dy, &aims[n_aims].n) != 4) return 0;
+    if (aims[n_aims].frame + aims[n_aims].n > quiet_from) quiet_from = aims[n_aims].frame + aims[n_aims].n;
+    n_aims++;
+    return 1;
+}
+
+/* --ramdump FRAME:FILE: save main RAM (2 MB) at the end of FRAME. */
+#define MAX_DUMPS 256
+static struct { int frame; char path[256]; } ramdumps[MAX_DUMPS];
+static int n_ramdumps;
+int host_add_ramdump(const char *spec) {
+    int frame, used = 0;
+    if (n_ramdumps >= MAX_DUMPS || sscanf(spec, "%d:%n", &frame, &used) != 1 || !used) return 0;
+    ramdumps[n_ramdumps].frame = frame;
+    snprintf(ramdumps[n_ramdumps].path, sizeof ramdumps[n_ramdumps].path, "%s", spec + used);
+    n_ramdumps++;
+    return 1;
+}
+static void do_ramdumps(int frame) {
+    for (int i = 0; i < n_ramdumps; i++) {
+        if (ramdumps[i].frame != frame) continue;
+        FILE *f = fopen(ramdumps[i].path, "wb");
+        if (f) { fwrite(psx_ram, 1, PSX_RAM_SIZE, f); fclose(f); }
+    }
+}
+
 int host_add_press(const char *spec) {
     static const char *names[16] = {"select", "l3", "r3", "start", "up", "right", "down", "left",
                                     "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"};
@@ -138,10 +170,14 @@ void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip,
     }
     last_w = w; last_h = h;
     spu_catch_up();
+    aim_vblank();
+    for (int i = 0; i < n_aims; i++)
+        if (frame_count >= aims[i].frame && frame_count < aims[i].frame + aims[i].n) aim_mouse(aims[i].dx, aims[i].dy);
     frame_count++;
     if (g_trace_from && frame_count == g_trace_from) g_trace = 1;
     TRACE("[frame] %d\n", frame_count);
     diag_tick(frame_count);
+    do_ramdumps(frame_count);
     diag_frame(frame_rgba, w * h, frame_count, quiet_from);
     if (!g_headless) {
         ensure_window(w, h);
@@ -178,6 +214,14 @@ void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip,
 }
 
 static int paused;
+static int captured;          /* mouse captured for aiming */
+
+static void set_captured(int on) {
+    if (!win || on == captured) return;
+    captured = on;
+    SDL_SetWindowRelativeMouseMode(win, on);
+    input_mouse_buttons(0);
+}
 
 static void set_paused(int on) {
     if (on == paused) return;
@@ -193,7 +237,24 @@ static int handle(const SDL_Event *e) {
     case SDL_EVENT_GAMEPAD_ADDED: input_gamepad_added(e->gdevice.which); break;
     case SDL_EVENT_GAMEPAD_REMOVED: input_gamepad_removed(e->gdevice.which); break;
     case SDL_EVENT_WINDOW_FOCUS_LOST: case SDL_EVENT_WINDOW_MINIMIZED:
+        set_captured(0);
         if (g_pause_unfocused && !g_headless) set_paused(1);
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (!captured) { if (e->button.button == SDL_BUTTON_LEFT) set_captured(1); break; } /* this click only captures */
+        input_mouse_buttons(SDL_GetMouseState(NULL, NULL));
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (captured) input_mouse_buttons(SDL_GetMouseState(NULL, NULL));
+        break;
+    case SDL_EVENT_MOUSE_MOTION:
+        if (captured) aim_mouse(e->motion.xrel, e->motion.yrel);
+        break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        if (captured && e->wheel.y != 0) input_mouse_wheel();
+        break;
+    case SDL_EVENT_KEY_DOWN:
+        if (e->key.scancode == SDL_SCANCODE_ESCAPE) set_captured(0);
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED: case SDL_EVENT_WINDOW_RESTORED:
         set_paused(0);

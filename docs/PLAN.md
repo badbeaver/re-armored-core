@@ -26,7 +26,7 @@
 - [x] M2: boots to title screen (software renderer is fine). Intro movie, title and menus work.
 - [x] M3: in-mission gameplay, audio, saves (memory card to file)
 - [x] M4: SDL3 gamepad with both sticks, rebindable controls
-- [ ] M5: mouse + keyboard aim
+- [x] M5: mouse + keyboard aim (and true analog right stick)
 - [ ] M6: hardware renderer, upscaling, widescreen
 
 ## Findings so far (M0)
@@ -127,3 +127,22 @@ splat calls functions (harmless, never called).
 - `diag.c`: stall detection for headless runs and a watchdog for frozen frames.
 - True analog aim (mouse, sticks without pulsing) needs hooking the game's own
   camera/turn code: that is M5.
+
+## M5 notes
+
+- Found with RAM diffs (`--ramdump`) and the watch build (`AC_WATCH`):
+  - Player heading: AC object +0x12 (4096 per turn, + = left); turn speed +0x1A,
+    accelerated by the turning routine (206: `80079E58`) only while a turn button is held.
+  - Look angle: 206 `80041828` (-300h up .. +300h down), speed `8004182A`; written by
+    206 `80079A30`. Engines 207/208 keep these globals in a block pointed to by
+    `8003A358` (+0x220); they were built separately (different code and layout).
+  - AC update: 206 `80079030` (207 `80077E50`, 208 `80077C70`) runs once per game
+    frame for every AC and calls its state routine. The player's AC has 1 at +0x36,
+    enemies 2 (and the player as their target at +0x48).
+  - The game logic runs every 2-3 video frames (about 20 Hz).
+- Hooks: `config/hooks.txt` names functions; the recompiler calls `rc_hook()` on
+  their entry with a per-engine global (absolute or `*PTR+OFF`). `aim.c` adds the
+  collected mouse/stick movement to the heading (player update hook) and look
+  angle (look hook, clamped to +-300h).
+- Checked headless with `--aim`: 20 counts x 60 frames turned exactly 600 units, and
+  only the player; -10 x 60 looked up exactly 300.

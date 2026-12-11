@@ -23,7 +23,8 @@ def main() -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
     cmd = [sys.executable, "-I", str(ROOT / "tools" / "recomp" / "recomp.py"),
-           "-e", str(ROOT / "config" / "entries.main.txt"), str(OUT)] + mods
+           "-e", str(ROOT / "config" / "entries.main.txt"),
+           "-H", str(ROOT / "config" / "hooks.txt"), str(OUT)] + mods
     sys.exit(subprocess.call(cmd))
 
 
