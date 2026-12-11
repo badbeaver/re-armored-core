@@ -88,6 +88,17 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         /* full_detail: always the detailed models (base 0), never the distant set */
         if (g_full_detail) mem_w32(c->r[29] + addr, 0);
         break;
+    case HOOK_MUSIC: {
+        /* PAL fix for the music restart deadline (see config/hooks.txt) */
+        static uint32_t seen;
+        uint32_t deadline = mem_r32(0x80042234u), now = mem_r32(0x8004A60Cu);
+        if (deadline != seen) {
+            int32_t left = (int32_t)(deadline - now);
+            if (left > 0) { deadline = now + (uint32_t)(left * 5 / 6); mem_w32(0x80042234u, deadline); }
+            seen = deadline;
+        }
+        break;
+    }
     case HOOK_NOCULL:
         if (g_double_sided) gte_nocull_next();
         break;

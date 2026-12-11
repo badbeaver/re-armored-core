@@ -197,3 +197,15 @@ splat calls functions (harmless, never called).
 - Emulated time is counted in CPU instructions, so enhancements that make the game draw
   more cost it time. Measured: the update count shifts by at most one in ~3000 frames,
   enough to make a scripted fight diverge but not a slowdown.
+
+## Stray voice lines (PAL music timing)
+
+- The mission music player (ov206 8004E190; per-frame check 8004DFEC, 207 8004E208,
+  208 8004E0EC) restarts or mutes an XA track at a deadline: clock (vblanks, main
+  8004A60C) + table length (tenths of a second, table at 80031D28) * 6. That is 60 Hz;
+  on this PAL version tracks overran by 20%. Mission 1's track is 149.0 s of audio
+  (channel 0, LBA 125-22469) but restarted at 180 s; in between the drive played the
+  next channel-0 audio on the disc (LBA 22797+, other voice lines), heard by the user.
+- `music` hooks scale each new deadline by 5/6 (150.2 s for that track; a 1.39 s voice
+  clip gets 1.58 s). Checked by logging the deadlines; the clips the game streams match
+  the table lengths at 60 Hz.
