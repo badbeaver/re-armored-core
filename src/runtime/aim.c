@@ -7,6 +7,8 @@
  * to +300h (down). The game updates every 2-3 video frames; movement collected
  * in between is applied at the next update. */
 #include "hw.h"
+#include <math.h>
+#include <stdlib.h>
 #include "recomp_hooks.h"
 
 static float pend_yaw, pend_pitch;   /* collected, not yet applied (game units) */
@@ -54,6 +56,19 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         /* The same update runs for every AC; the player's has type 1 at +0x36
          * (enemy ACs have 2 and their target, the player, at +0x48). */
         uint32_t obj = c->r[4];
+        /* Test aid (AC_AUTOAIM=1): keep the player facing the last enemy AC, so
+         * scripted runs can win fights and reach the garage. */
+        static int autoaim = -1;
+        static int16_t ex, ez;
+        static int have;
+        if (autoaim < 0) autoaim = getenv("AC_AUTOAIM") != NULL;
+        if (autoaim && mem_r16(obj + 0x36) == 2) {
+            ex = (int16_t)mem_r16(obj + 8); ez = (int16_t)mem_r16(obj + 12); have = 1;
+        }
+        if (autoaim && have && mem_r16(obj + 0x36) == 1) {
+            double dx = ex - (int16_t)mem_r16(obj + 8), dz = ez - (int16_t)mem_r16(obj + 12);
+            mem_w16(obj + 0x12, (uint32_t)(int)(atan2(-dx, dz) * 4096.0 / 6.283185307));
+        }
         if (mem_r16(obj + 0x36) != 1) break;
         idle_frames = 0;
         int d = take(&pend_yaw);

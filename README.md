@@ -55,6 +55,10 @@ For finding game variables: `--ramdump F:FILE` (save RAM at frame F), `--aim F:D
 (scripted mouse movement), and the watch build (`tools\build.cmd watch`, then run
 `build\clang-cl-watch\Release\acrecomp.exe` with `AC_WATCH=ADDR[:LEN]` set) which
 prints every game store to that address with the function that made it.
+Two more environment variables help testing: `AC_AUTOAIM=1` keeps the player facing
+the enemy, so a script holding fire wins the first mission and reaches the garage
+(about frame 6300 with the README's press sequence), and `AC_GPULOG=N` logs every GPU
+command of video frame N to stderr and saves VRAM to `build/vram.bin`.
 
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
 for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps repeating.

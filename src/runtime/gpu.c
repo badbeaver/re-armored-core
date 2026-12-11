@@ -1,5 +1,6 @@
 /* GPU: GP0/GP1 command processing and a software rasteriser into 1024x512
  * 15-bit VRAM. Display output is handed to the host layer at vblank. */
+#include <stdio.h>
 #include "hw.h"
 
 #include <stdlib.h>
@@ -293,8 +294,13 @@ static int cmd_words(uint32_t w) {
     return 1;
 }
 
+/* Debug aid: AC_GPULOG=N logs every GP0 command of video frame N to stderr and
+ * saves VRAM to build/vram.bin at its end. */
+static int tl_frame, tl_at = -2;
 static void exec(void) {
     uint32_t op = cmd[0] >> 24;
+    if (tl_at == -2) { const char *e = getenv("AC_GPULOG"); tl_at = e ? atoi(e) : -1; }
+    if (tl_frame == tl_at) { fprintf(stderr, "[gp0] tp=%d,%d d=%d s=%d tw=%d,%d,%d,%d da=%d,%d-%d,%d off=%d,%d |", g.tp_x, g.tp_y, g.depth, g.semi, g.tw_mask_x, g.tw_mask_y, g.tw_off_x, g.tw_off_y, g.da_x1, g.da_y1, g.da_x2, g.da_y2, g.off_x, g.off_y); for (int k = 0; k < cmd_len; k++) fprintf(stderr, " %08X", cmd[k]); fprintf(stderr, "\n"); }
     if (op >= 0x20 && op < 0x40) { polygon(); return; }
     if (op >= 0x40 && op < 0x60) {
         Vtx a = vtx_xy(cmd[1]), b;
@@ -447,6 +453,8 @@ void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip,
 #define VIS_LINE0 0x23
 #define VIS_CLK0 0x260
 void gpu_vblank(void) {
+    if (tl_frame == tl_at) { FILE *f = fopen("build/vram.bin", "wb"); if (f) { fwrite(vram, 1, sizeof vram, f); fclose(f); } }
+    tl_frame++;
     g.field ^= 1;
     static const int widths[8] = {256, 320, 512, 640, 368, 384, 368, 384};
     static const int dividers[8] = {10, 8, 5, 4, 7, 7, 7, 7};
