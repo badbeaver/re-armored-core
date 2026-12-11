@@ -173,8 +173,8 @@ static void rtp(Cpu *c, int n, int last) {
     uint32_t div = unr_divide(C[26] & 0xFFFF, sz(c, 3));
     /* Widescreen hack: projected X is narrowed to 3/4 around the screen centre,
      * and the host shows the picture 16:9, so 3D keeps its proportions. Only
-     * while the player controls their AC: menus draw their boxes through the
-     * GTE too, and would be squeezed away from their text. */
+     * while a mission runs (ACs being updated): menus draw their boxes through
+     * the GTE too, and would be squeezed away from their text. */
     int64_t px = (int64_t)div * ir(c, 1);
     if (g_ws_now) px = px * 3 / 4;
     int64_t x = check_mac0(px + (int32_t)C[24]);

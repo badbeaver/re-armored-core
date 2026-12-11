@@ -135,6 +135,7 @@ void input_mouse_wheel(void);
 
 /* Direct aim (aim.c). */
 int aim_active(void);
+int aim_in_mission(void);
 void aim_mouse(float dx, float dy);
 void aim_vblank(void);
 

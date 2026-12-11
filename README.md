@@ -82,7 +82,7 @@ Graphics (`[graphics]` in the ini):
   2D (menus, HUD, text) keeps its pixels. 4x takes about 6 ms per frame on a 16-thread
   CPU (large triangles are split across cores); 8x about 16 ms, close to the 20 ms limit.
 - `filter`: `linear` (smooth) or `nearest` scaling to the window.
-- `widescreen`: 16:9 hack, active while you control your AC in a mission. The 3D is
+- `widescreen`: 16:9 hack, active while a mission is running. The 3D is
   projected narrower and the picture shown 16:9, so more of the scene is visible; the
   HUD is stretched, and objects at the edges can appear late because the game culls
   them for a 4:3 view. Menus, the garage and the pause screen stay 4:3 (their boxes

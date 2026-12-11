@@ -13,12 +13,17 @@
 
 static float pend_yaw, pend_pitch;   /* collected, not yet applied (game units) */
 static int idle_frames = 1000;       /* video frames since a hook last ran */
+static int ac_idle = 1000;           /* video frames since any AC's update ran */
 
 float g_mouse_sens = 1.0f;           /* game units per mouse count, times 0.5 */
 int g_mouse_invert;
 
 /* Is the player in control (the game's turn routine ran recently)? */
 int aim_active(void) { return idle_frames < 10; }
+
+/* Is a mission running (some AC's update ran recently)? Unlike aim_active this
+ * stays true during a blade attack, when only the enemies' updates run. */
+int aim_in_mission(void) { return ac_idle < 10; }
 
 void aim_mouse(float dx, float dy) {
     if (!aim_active()) return;
@@ -35,6 +40,7 @@ void aim_rate(float yaw, float pitch) {
 
 void aim_vblank(void) {
     if (idle_frames < 1000) idle_frames++;
+    if (ac_idle < 1000) ac_idle++;
     if (!aim_active()) { pend_yaw = pend_pitch = 0; return; }
     /* don't let a long hitch store up a huge turn */
     if (pend_yaw > 2048) pend_yaw = 2048;
@@ -56,6 +62,7 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         /* The same update runs for every AC; the player's has type 1 at +0x36
          * (enemy ACs have 2 and their target, the player, at +0x48). */
         uint32_t obj = c->r[4];
+        ac_idle = 0;
         /* Test aid (AC_AUTOAIM=1): keep the player facing the last enemy AC, so
          * scripted runs can win fights and reach the garage. */
         static int autoaim = -1;
