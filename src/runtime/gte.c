@@ -11,6 +11,7 @@
  * Control registers (gte_c): 0-4 RT 5-7 TR 8-12 L 13-15 BK 16-20 LR 21-23 FC
  *   24 OFX 25 OFY 26 H 27 DQA 28 DQB 29 ZSF3 30 ZSF4 31 FLAG */
 #include "hw.h"
+#include <math.h>
 
 #define D (c->gte_d)
 #define C (c->gte_c)
@@ -108,6 +109,25 @@ static void push_sz(Cpu *c, uint32_t v) {
     D[16] = D[17]; D[17] = D[18]; D[18] = D[19]; D[19] = v;
 }
 
+/* Sub-pixel positions: rtp() records the exact 16.16 position behind each
+ * screen-coordinate word it produces. The hi-res renderer looks polygon
+ * vertices up by that word (games copy it into the primitive unchanged), and
+ * NCLIP uses it so tiny far-away triangles aren't culled by rounding. Entries
+ * older than two frames are ignored. */
+#define PREC_BITS 18
+static struct { uint32_t word, frame; int32_t x, y; } prec[1u << PREC_BITS];
+static uint32_t prec_frame = 1;
+static int prec_on;            /* g_subpixel and rendering above 1x, this frame */
+static inline uint32_t prec_hash(uint32_t w) { return (w * 2654435761u) >> (32 - PREC_BITS); }
+void gte_precise_frame(void) { prec_frame++; prec_on = g_subpixel && gpu_scale() > 1; }
+int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y) {
+    if (!prec_on) return 0;
+    uint32_t h = prec_hash(word);
+    if (prec[h].word != word || prec_frame - prec[h].frame > 2) return 0;
+    *x = prec[h].x; *y = prec[h].y;
+    return 1;
+}
+
 static void push_sxy(Cpu *c, int32_t x, int32_t y) {
     D[12] = D[13]; D[13] = D[14];
     D[14] = ((uint32_t)y << 16) | ((uint32_t)x & 0xFFFF);
@@ -180,6 +200,10 @@ static void rtp(Cpu *c, int n, int last) {
     int64_t x = check_mac0(px + (int32_t)C[24]);
     int64_t y = check_mac0((int64_t)div * ir(c, 2) + (int32_t)C[25]);
     push_sxy(c, lim_sxy(14, x >> 16), lim_sxy(13, y >> 16));
+    if (prec_on && x >= -0x3FF0000 && x < 0x3FF0000 && y >= -0x3FF0000 && y < 0x3FF0000) {
+        uint32_t h = prec_hash(D[14]);
+        prec[h].word = D[14]; prec[h].frame = prec_frame; prec[h].x = (int32_t)x; prec[h].y = (int32_t)y;
+    }
     D[24] = (uint32_t)(int32_t)y;
     if (last) {
         int64_t m0 = check_mac0((int64_t)div * lo16(C[27]) + (int32_t)C[28]);
@@ -189,6 +213,17 @@ static void rtp(Cpu *c, int n, int last) {
 }
 
 static void nclip(Cpu *c) {
+    int32_t px[3], py[3];
+    if (prec_on && gte_precise_xy(D[12], &px[0], &py[0]) && gte_precise_xy(D[13], &px[1], &py[1]) &&
+        gte_precise_xy(D[14], &px[2], &py[2])) {
+        /* the same sum with exact positions; games test its sign */
+        double x0 = px[0] / 65536.0, y0 = py[0] / 65536.0, x1 = px[1] / 65536.0, y1 = py[1] / 65536.0;
+        double x2 = px[2] / 65536.0, y2 = py[2] / 65536.0;
+        double v = x0 * y1 + x1 * y2 + x2 * y0 - x0 * y2 - x1 * y0 - x2 * y1;
+        int64_t iv = v > 0 ? (int64_t)ceil(v) : v < 0 ? (int64_t)floor(v) : 0;
+        D[24] = (uint32_t)(int32_t)check_mac0(iv);
+        return;
+    }
     int64_t v = (int64_t)sx(c, 0) * sy(c, 1) + (int64_t)sx(c, 1) * sy(c, 2) + (int64_t)sx(c, 2) * sy(c, 0)
               - (int64_t)sx(c, 0) * sy(c, 2) - (int64_t)sx(c, 1) * sy(c, 0) - (int64_t)sx(c, 2) * sy(c, 1);
     D[24] = (uint32_t)(int32_t)check_mac0(v);

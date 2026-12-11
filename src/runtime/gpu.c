@@ -125,7 +125,8 @@ static inline uint16_t rgb15(int r, int gg, int b) {
 
 /* ---- triangle rasteriser ------------------------------------------------------- */
 
-typedef struct { int x, y, r, g, b, u, v; } Vtx;
+/* hx, hy: position in hi-res pixels (x * S unless a sub-pixel one is known) */
+typedef struct { int x, y, r, g, b, u, v, hx, hy; } Vtx;
 
 typedef struct {
     int shaded, textured, raw, semi, semi_mode;
@@ -281,24 +282,27 @@ static void hi_start_workers(void) {
 /* The same triangle at S x resolution: identical coverage rules and attribute
  * maths on vertices scaled by S, so at S = 1 it would give the native result. */
 static void hi_triangle(Vtx v0, Vtx v1, Vtx v2, const Prim *p) {
-    int64_t area = edge(&v0, &v1, v2.x, v2.y);
-    if (area == 0) return;
-    if (area < 0) { Vtx t = v1; v1 = v2; v2 = t; area = -area; }
     int nminx = v0.x, nmaxx = v0.x, nminy = v0.y, nmaxy = v0.y;
     if (v1.x < nminx) nminx = v1.x; if (v1.x > nmaxx) nmaxx = v1.x;
     if (v2.x < nminx) nminx = v2.x; if (v2.x > nmaxx) nmaxx = v2.x;
     if (v1.y < nminy) nminy = v1.y; if (v1.y > nmaxy) nmaxy = v1.y;
     if (v2.y < nminy) nminy = v2.y; if (v2.y > nmaxy) nmaxy = v2.y;
     if (nmaxx - nminx >= 1024 || nmaxy - nminy >= 512) return;
-    v0.x *= S; v0.y *= S; v1.x *= S; v1.y *= S; v2.x *= S; v2.y *= S;
-    int minx = nminx * S, maxx = nmaxx * S, miny = nminy * S, maxy = nmaxy * S;
+    v0.x = v0.hx; v0.y = v0.hy; v1.x = v1.hx; v1.y = v1.hy; v2.x = v2.hx; v2.y = v2.hy;
+    int64_t area = edge(&v0, &v1, v2.x, v2.y);
+    if (area == 0) return;
+    if (area < 0) { Vtx t = v1; v1 = v2; v2 = t; area = -area; }
+    int minx = v0.x, maxx = v0.x, miny = v0.y, maxy = v0.y;
+    if (v1.x < minx) minx = v1.x; if (v1.x > maxx) maxx = v1.x;
+    if (v2.x < minx) minx = v2.x; if (v2.x > maxx) maxx = v2.x;
+    if (v1.y < miny) miny = v1.y; if (v1.y > maxy) maxy = v1.y;
+    if (v2.y < miny) miny = v2.y; if (v2.y > maxy) maxy = v2.y;
     if (minx < g.da_x1 * S) minx = g.da_x1 * S;
     if (miny < g.da_y1 * S) miny = g.da_y1 * S;
     if (maxx > g.da_x2 * S + S - 1) maxx = g.da_x2 * S + S - 1;
     if (maxy > g.da_y2 * S + S - 1) maxy = g.da_y2 * S + S - 1;
     if (minx > maxx || miny > maxy) return;
-    int64_t sarea = area * S * S;
-    double inv = 1.0 / (double)sarea;
+    double inv = 1.0 / (double)area;
 
     int bias0 = (v2.y < v1.y || (v2.y == v1.y && v2.x > v1.x)) ? 0 : -1;
     int bias1 = (v0.y < v2.y || (v0.y == v2.y && v0.x > v2.x)) ? 0 : -1;
@@ -367,6 +371,7 @@ static Vtx vtx_xy(uint32_t w) {
     Vtx v = {0};
     v.x = sx11(w & 0xFFFF) + g.off_x;
     v.y = sx11(w >> 16) + g.off_y;
+    v.hx = v.x * S; v.hy = v.y * S;
     return v;
 }
 
@@ -404,7 +409,15 @@ static void polygon(void) {
     uint32_t color = cmd[i++] & 0xFFFFFF;
     for (int k = 0; k < n; k++) {
         if (k > 0 && shaded) color = cmd[i++] & 0xFFFFFF;
-        v[k] = vtx_xy(cmd[i++]);
+        v[k] = vtx_xy(cmd[i]);
+        if (hv) {
+            int32_t px, py;   /* 16.16, before the drawing offset */
+            if (gte_precise_xy(cmd[i], &px, &py)) {
+                v[k].hx = (int)(((int64_t)px * S + 0x8000) >> 16) + g.off_x * S;
+                v[k].hy = (int)(((int64_t)py * S + 0x8000) >> 16) + g.off_y * S;
+            }
+        }
+        i++;
         set_color(&v[k], color);
         if (textured) {
             uint32_t uv = cmd[i++];
@@ -711,6 +724,7 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
 #define VIS_LINE0 0x23
 #define VIS_CLK0 0x260
 void gpu_vblank(void) {
+    gte_precise_frame();
     if (tl_frame == tl_at) { FILE *f = fopen("build/vram.bin", "wb"); if (f) { fwrite(vram, 1, sizeof vram, f); fclose(f); } }
     tl_frame++;
     g.field ^= 1;

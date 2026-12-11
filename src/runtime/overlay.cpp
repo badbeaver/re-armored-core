@@ -142,6 +142,8 @@ static void tab_graphics(void) {
              "In missions the 3D is drawn narrower and the picture is\nshown 16:9; menus and the garage stay 4:3. The HUD is\nstretched, and objects at the edges can appear late\n(the game culls for 4:3).");
     checkbox("Detailed models at any distance", "graphics", "full_detail", true,
              "The original swaps distant objects (such as enemy ACs)\nfor cut-down models; this keeps the detailed ones.");
+    checkbox("Sub-pixel precision", "graphics", "subpixel", true,
+             "Above 1x, polygons use the exact positions the game\ncomputed instead of whole pixels: less wobble, and\nfar-away models no longer lose tiny triangles.");
     bool fs = g_fullscreen != 0;
     if (ImGui::Checkbox("Fullscreen (F11, Alt+Enter)", &fs)) {
         host_toggle_fullscreen();

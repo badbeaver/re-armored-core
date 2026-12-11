@@ -126,7 +126,12 @@ extern int g_pause_unfocused;
 extern int g_hide_logo_shadow;
 extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen;
 extern int g_ws_now;
-extern int g_full_detail;     /* detailed models at any distance */          /* widescreen in effect for the frame being drawn */
+extern int g_full_detail;     /* detailed models at any distance */
+extern int g_subpixel;        /* sub-pixel vertex positions for the hi-res renderer */
+/* Exact (16.16) screen position the GTE computed for a screen-coordinate word,
+ * if it projected one recently; 0 if not known. */
+int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y);
+void gte_precise_frame(void);
 void gpu_set_scale(int scale);
 int gpu_scale(void);
 void host_toggle_fullscreen(void);

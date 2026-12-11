@@ -91,6 +91,9 @@ Graphics (`[graphics]` in the ini):
   (enemy ACs, for one) for cut-down models with fewer parts; this keeps the detailed
   models at any distance. Gameplay is unaffected (a scripted mission gives a
   byte-identical save).
+- `subpixel` (default on, above 1x): the GTE records the exact position behind each
+  screen coordinate it computes; polygons and the game's back-face test use it, so
+  geometry wobbles less and tiny distant triangles aren't culled by rounding.
 - `fullscreen`, also F11 or Alt+Enter.
 
 ## Controls

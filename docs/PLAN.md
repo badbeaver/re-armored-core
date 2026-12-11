@@ -185,3 +185,8 @@ splat calls functions (harmless, never called).
   the drawer's arguments against the player-enemy distance (switch at about 5000).
 - `lod` hooks zero the base when full_detail is on.
 - Only mission 1 (engine 206) was tested; 207/208 use the same code layout.
+- Sub-pixel positions (`subpixel`): gte.c keeps a table from each SXY word to its 16.16
+  position (last 2 frames); gpu.c polygons and NCLIP look words up there. In the
+  mission-1 opening the exact NCLIP keeps ~1.4% of tested faces that rounding culled.
+- Remaining gaps on far ACs are parts thinner than a hi-res pixel (they fill in at 8x).
+  The real fix is anti-aliasing / supersampling, best done with the GPU renderer (M7).
