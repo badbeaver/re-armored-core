@@ -3,10 +3,15 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <stdio.h>
+#include <string.h>
 
 void input_init(const char *ini_path);
 uint16_t input_buttons(void);
 void input_gamepad_added(uint32_t id);
+void input_reload(void);
+int input_ini_set(const char *section, const char *key, const char *value);
+const char *input_ini_get(const char *section, const char *key, const char *def);
+int input_ini_keys_for(const char *section, const char *button, char (*keys_out)[48], int max);
 
 /* aim.c stand-ins: record what direct stick aim sends */
 float g_mouse_sens = 1.0f;
@@ -107,6 +112,39 @@ int main(int argc, char **argv) {
     input_buttons();
     printf("     half left stick: turn rate %.2f of 20\n", got_yaw);
     check("direct aim: half push turns slower (curve)", got_yaw > 2 && got_yaw < 8, 1);
+
+    /* settings editing, as the overlay does it */
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTX, 0);
+    in_control = 0;
+    char keys[16][48];
+    check("ini: two keys bound to up", input_ini_keys_for("keyboard", "up", keys, 16), 2);
+    input_ini_set("gamepad", "a", "square");      /* rebind A */
+    input_reload();
+    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    SDL_UpdateJoysticks();
+    b = input_buttons();
+    check("ini: rebound A -> square", pressed(b, B_SQUARE), 1);
+    check("ini: rebound A no longer cross", pressed(b, B_CROSS), 0);
+    input_ini_set("gamepad", "a", NULL);          /* remove A */
+    input_reload();
+    check("ini: removed A does nothing", input_buttons(), 0xFFFF);
+    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_SOUTH, false);
+    input_ini_set("keyboard", "Left Shift", "cross");
+    check("ini: key with a space added", input_ini_keys_for("keyboard", "cross", keys, 16), 2);
+    check("ini: comments kept", strstr(input_ini_get("graphics", "filter", "?"), "linear") != NULL, 1);
+    input_ini_set("graphics", "widescreen", "true");
+    check("ini: value replaced", !strcmp(input_ini_get("graphics", "widescreen", "?"), "true"), 1);
+    input_ini_set("newsection", "thing", "7");
+    check("ini: missing section added", !strcmp(input_ini_get("newsection", "thing", "?"), "7"), 1);
+    {
+        FILE *f = fopen("build/input_test.ini", "rb");
+        char text[8192] = {0};
+        size_t n = f ? fread(text, 1, sizeof text - 1, f) : 0;
+        if (f) fclose(f);
+        (void)n;
+        check("ini: comment lines still there", strstr(text, "# internal resolution") != NULL, 1);
+        check("ini: one widescreen line", strstr(text, "widescreen = true") != NULL && !strstr(text, "widescreen = false"), 1);
+    }
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     SDL_Quit();

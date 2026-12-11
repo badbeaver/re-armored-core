@@ -8,7 +8,18 @@ static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *tex;
 static int tex_w, tex_h;
-static uint32_t frame_rgba[512 * 1024];
+
+void overlay_init(SDL_Window *win, SDL_Renderer *ren);
+int overlay_is_open(void);
+int overlay_quit_requested(void);
+void overlay_set_open(int on);
+int overlay_event(const SDL_Event *e);
+void overlay_draw(void);
+void overlay_select_tab(int tab);
+static void overlay_shot(void);
+static uint32_t *frame_rgba;
+static size_t frame_cap;
+static uint64_t host_paced_ns;  /* time spent waiting for the video rate */
 static int last_w = 320, last_h = 240;
 
 int g_headless;
@@ -122,14 +133,32 @@ static void ensure_window(int w, int h) {
         win = SDL_CreateWindow("armored-core-recomp", 960, 720, SDL_WINDOW_RESIZABLE);
         ren = SDL_CreateRenderer(win, NULL);
         SDL_SetRenderVSync(ren, 0);
-        SDL_SetRenderLogicalPresentation(ren, 320, 240, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+        if (g_fullscreen) SDL_SetWindowFullscreen(win, true);
+        overlay_init(win, ren);
     }
     if (!tex || tex_w != w || tex_h != h) {
         if (tex) SDL_DestroyTexture(tex);
         tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XBGR8888, SDL_TEXTUREACCESS_STREAMING, w, h);
-        SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
         tex_w = w; tex_h = h;
     }
+    SDL_SetTextureScaleMode(tex, g_linear_filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+}
+
+void host_toggle_fullscreen(void) {
+    g_fullscreen = !g_fullscreen;
+    if (win) SDL_SetWindowFullscreen(win, g_fullscreen);
+}
+
+/* Where the picture goes in the window: the PAL TV picture is 4:3 (16:9 with the
+ * widescreen hack), centred, as large as fits. */
+static SDL_FRect picture_rect(void) {
+    int ow = 0, oh = 0;
+    SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
+    float ar = g_widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+    float pw = (float)ow, ph = pw / ar;
+    if (ph > (float)oh) { ph = (float)oh; pw = ph * ar; }
+    SDL_FRect r = {((float)ow - pw) / 2, ((float)oh - ph) / 2, pw, ph};
+    return r;
 }
 
 static void save_bmp(const char *path) {
@@ -145,14 +174,18 @@ void host_save_shot_now(void) { dump_bmp(); }
 
 /* rows[j]: VRAM line shown on output line j, or -1 for black. Output columns
  * [x_skip, x_skip + x_count) show VRAM from column x; the rest are black. */
-void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip, int x_count,
+void host_present(const uint16_t *base, int stride, const int *rows, int x, int x_skip, int x_count,
                   int w, int h, int rgb24, int enabled) {
-    if (h > 256 && !(h == 512)) h = 256;
+    if ((size_t)w * h > frame_cap) {
+        free(frame_rgba);
+        frame_cap = (size_t)w * h;
+        frame_rgba = malloc(frame_cap * 4);
+    }
     for (int j = 0; j < h; j++) {
         uint32_t *out = frame_rgba + j * w;
         memset(out, 0, (size_t)w * 4);
         if (!enabled || rows[j] < 0) continue;
-        const uint16_t *row = vram_base + (rows[j] & 511) * 1024;
+        const uint16_t *row = base + (size_t)rows[j] * stride;
         out += x_skip;
         if (rgb24) {
             const uint8_t *b = (const uint8_t *)row;
@@ -161,10 +194,13 @@ void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip,
                 out[i] = (uint32_t)b[o] | ((uint32_t)b[(o + 1) & 2047] << 8) | ((uint32_t)b[(o + 2) & 2047] << 16);
             }
         } else {
-            for (int i = 0; i < x_count; i++) {
-                uint16_t p = row[(x + i) & 1023];
-                uint32_t r = (p & 31) << 3, g = ((p >> 5) & 31) << 3, b = ((p >> 10) & 31) << 3;
-                out[i] = r | (g << 8) | (b << 16);
+            static uint32_t lut[32768];
+            if (!lut[32767])
+                for (uint32_t p = 0; p < 32768; p++)
+                    lut[p] = ((p & 31) << 3) | (((p >> 5) & 31) << 11) | (((p >> 10) & 31) << 19);
+            for (int i = 0, k = x; i < x_count; i++, k++) {
+                if (k >= stride) k -= stride;
+                out[i] = lut[row[k] & 0x7FFF];
             }
         }
     }
@@ -174,17 +210,31 @@ void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip,
     for (int i = 0; i < n_aims; i++)
         if (frame_count >= aims[i].frame && frame_count < aims[i].frame + aims[i].n) aim_mouse(aims[i].dx, aims[i].dy);
     frame_count++;
+    {   /* AC_PERF=1: report the emulation time per 100 frames (excluding frame pacing) */
+        static int perf = -1;
+        static uint64_t t0, paced;
+        if (perf < 0) perf = getenv("AC_PERF") != NULL;
+        if (perf && frame_count % 100 == 0) {
+            uint64_t t = SDL_GetTicksNS();
+            if (t0) fprintf(stderr, "[perf] frames %d-%d: %.2f ms/frame (%dx%d)\n", frame_count - 100, frame_count,
+                            (double)(t - t0 - host_paced_ns) / 1e8, w, h);
+            t0 = t; host_paced_ns = 0;
+        }
+        (void)paced;
+    }
     if (g_trace_from && frame_count == g_trace_from) g_trace = 1;
+    if (!g_headless) overlay_shot();
     TRACE("[frame] %d\n", frame_count);
     diag_tick(frame_count);
     do_ramdumps(frame_count);
     diag_frame(frame_rgba, w * h, frame_count, quiet_from);
     if (!g_headless) {
         ensure_window(w, h);
-        SDL_SetRenderLogicalPresentation(ren, w, h > 256 ? h / 2 : h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
         SDL_UpdateTexture(tex, NULL, frame_rgba, w * 4);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
-        SDL_RenderTexture(ren, tex, NULL, NULL);
+        SDL_FRect dst = picture_rect();
+        SDL_RenderTexture(ren, tex, NULL, &dst);
         SDL_RenderPresent(ren);
         /* Pace to the PAL video rate unless fast-forwarding (Tab held or --turbo). */
         static uint64_t next_ns;
@@ -193,7 +243,7 @@ void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip,
             uint64_t now = SDL_GetTicksNS(), period = 1000000000ull / 50;
             if (next_ns == 0 || now > next_ns + period * 4) next_ns = now;
             next_ns += period;
-            if (next_ns > now) SDL_DelayPrecise(next_ns - now);
+            if (next_ns > now) { SDL_DelayPrecise(next_ns - now); host_paced_ns += next_ns - now; }
         } else {
             next_ns = 0;
         }
@@ -231,7 +281,75 @@ static void set_paused(int on) {
     if (win) SDL_SetWindowTitle(win, on ? "armored-core-recomp (paused)" : "armored-core-recomp");
 }
 
+static void set_overlay(int on) {
+    if (!win || on == overlay_is_open()) return;
+    if (on) set_captured(0);
+    overlay_set_open(on);
+    if (astream && !paused) { if (on) SDL_PauseAudioStreamDevice(astream); else SDL_ResumeAudioStreamDevice(astream); }
+    diag_pause(on);
+}
+
+/* The last game frame (and the overlay, if open) again: used while the game is paused. */
+static void redraw(void) {
+    if (!ren || !tex) return;
+    SDL_SetTextureScaleMode(tex, g_linear_filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    SDL_FRect dst = picture_rect();
+    SDL_RenderTexture(ren, tex, NULL, &dst);
+    overlay_draw();
+    SDL_RenderPresent(ren);
+}
+
+/* Test aid: AC_OVERLAY_SHOT=FRAME[:TAB] opens the settings at FRAME (on tab
+ * 0-4), saves the window to build/overlay.bmp and exits. */
+static void overlay_shot(void) {
+    static int at = -2, tab;
+    if (at == -2) {
+        const char *e = getenv("AC_OVERLAY_SHOT");
+        at = -1;
+        if (e) { at = atoi(e); const char *c = strchr(e, ':'); tab = c ? atoi(c + 1) : 0; }
+    }
+    if (at < 0 || frame_count != at) return;
+    ensure_window(last_w, last_h);
+    set_overlay(1);
+    for (int i = 0; i < 4; i++) {
+        overlay_select_tab(tab);
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {}
+        redraw();
+    }
+    /* draw once more without presenting, and read that back */
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    SDL_FRect dst = picture_rect();
+    SDL_RenderTexture(ren, tex, NULL, &dst);
+    overlay_draw();
+    SDL_Surface *shot = SDL_RenderReadPixels(ren, NULL);
+    if (shot) { SDL_SaveBMP(shot, "build/overlay.bmp"); SDL_DestroySurface(shot); }
+    fprintf(stderr, "[host] overlay shot saved\n");
+    exit(0);
+}
+
 static int handle(const SDL_Event *e) {
+    if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F1 && !e->key.repeat) {
+        set_overlay(!overlay_is_open());
+        return 0;
+    }
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+        (e->gbutton.button == SDL_GAMEPAD_BUTTON_START || e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK)) {
+        SDL_Gamepad *pad = SDL_GetGamepadFromID(e->gbutton.which);
+        if (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START) && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)) {
+            set_overlay(!overlay_is_open());
+            return 0;
+        }
+    }
+    if (overlay_is_open() && e->type != SDL_EVENT_QUIT && e->type != SDL_EVENT_GAMEPAD_ADDED &&
+        e->type != SDL_EVENT_GAMEPAD_REMOVED) {
+        if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F11) host_toggle_fullscreen();
+        overlay_event(e);
+        return 0;
+    }
     switch (e->type) {
     case SDL_EVENT_QUIT: dump_bmp(); return 1;
     case SDL_EVENT_GAMEPAD_ADDED: input_gamepad_added(e->gdevice.which); break;
@@ -255,6 +373,9 @@ static int handle(const SDL_Event *e) {
         break;
     case SDL_EVENT_KEY_DOWN:
         if (e->key.scancode == SDL_SCANCODE_ESCAPE) set_captured(0);
+        if (e->key.scancode == SDL_SCANCODE_F11 ||
+            (e->key.scancode == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT) && !e->key.repeat))
+            host_toggle_fullscreen();
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED: case SDL_EVENT_WINDOW_RESTORED:
         set_paused(0);
@@ -268,7 +389,17 @@ static int handle(const SDL_Event *e) {
 int host_poll(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) if (handle(&e)) return 1;
-    while (paused) {
+    while (paused || overlay_is_open()) {
+        if (overlay_is_open()) {
+            /* redraw at about 60 Hz while the settings are open */
+            if (SDL_WaitEventTimeout(&e, 16)) {
+                if (handle(&e)) return 1;
+                while (SDL_PollEvent(&e)) if (handle(&e)) return 1;
+            }
+            if (overlay_quit_requested()) { dump_bmp(); return 1; }
+            redraw();
+            continue;
+        }
         if (!SDL_WaitEvent(&e)) break;
         if (handle(&e)) return 1;
     }

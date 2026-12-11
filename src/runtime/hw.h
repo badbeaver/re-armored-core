@@ -124,6 +124,10 @@ void input_gamepad_added(uint32_t id);
 void input_gamepad_removed(uint32_t id);
 extern int g_pause_unfocused;
 extern int g_hide_logo_shadow;
+extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen;
+void gpu_set_scale(int scale);
+int gpu_scale(void);
+void host_toggle_fullscreen(void);
 void input_mouse_buttons(uint32_t sdl_mask);
 void input_mouse_wheel(void);
 

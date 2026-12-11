@@ -58,7 +58,11 @@ prints every game store to that address with the function that made it.
 Two more environment variables help testing: `AC_AUTOAIM=1` keeps the player facing
 the enemy, so a script holding fire wins the first mission and reaches the garage
 (about frame 6300 with the README's press sequence), and `AC_GPULOG=N` logs every GPU
-command of video frame N to stderr and saves VRAM to `build/vram.bin`.
+command of video frame N to stderr and saves VRAM to `build/vram.bin`. `AC_PERF=1` prints the
+emulation time per frame (every 100 frames), and `AC_OVERLAY_SHOT=FRAME[:TAB]` (window mode)
+opens the settings overlay at FRAME on tab 0-4, saves the window to `build/overlay.bmp` and exits.
+`--scale N` sets the internal resolution (headless runs default to 1, the original picture)
+and `--widescreen` turns on the 16:9 hack.
 
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
 for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps repeating.
@@ -66,8 +70,25 @@ for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps
 Memory cards are 128 KB raw `.mcd` images (`saves/card1.mcd`, created blank on first
 run; put a `card2.mcd` next to it to use slot 2). They work in other emulators too.
 
+## Settings
+Press **F1** (or Start + Select together on a gamepad) for the settings overlay: graphics,
+control rebinding, mouse and gamepad options. The game pauses while it is open, and every
+change is saved to `acrecomp.ini` at once and takes effect immediately. The ini (written
+with the defaults on first run) can also be edited by hand; comments are kept either way.
+
+Graphics (`[graphics]` in the ini):
+- `resolution_scale` (default 3): the 3D is drawn at this multiple of 320x256, with exact
+  vertex positions, so edges, shading and texture mapping are sharp at any window size.
+  2D (menus, HUD, text) keeps its pixels. 4x takes about 6 ms per frame on a 16-thread
+  CPU (large triangles are split across cores); 8x about 16 ms, close to the 20 ms limit.
+- `filter`: `linear` (smooth) or `nearest` scaling to the window.
+- `widescreen`: 16:9 hack. The 3D is projected narrower and the picture shown 16:9, so
+  more of the scene is visible; the HUD and 2D screens are stretched, and objects at the
+  edges can appear late because the game culls them for a 4:3 view.
+- `fullscreen`, also F11 or Alt+Enter.
+
 ## Controls
-Rebind everything in `acrecomp.ini` (written with the defaults on first run).
+Rebind everything in the F1 overlay or in `acrecomp.ini`.
 
 | Action | Keyboard + mouse | Gamepad |
 |---|---|---|
@@ -90,9 +111,9 @@ Hold Tab to fast-forward. The game pauses while its window is minimised or in th
 background (`pause_unfocused = false` in the ini to turn that off). `hide_logo_shadow = true` (under
 `[options]`) hides the offset copy the game draws behind the Raven's Nest logo when
 entering the garage; the original shows it too (checked against Beetle PSX), so it is
-off by default. An `acrecomp.ini` written by an older build lacks the line; add it. Gamepads can be
+off by default. Gamepads can be
 plugged in at any time; `invert_look` and `deadzone` are in the ini.
 
 Status: playable with keyboard and mouse or gamepad: intro movie, menus, pilot name, memory card saves, and
-missions with full sound (SPU effects, reverb, XA music). Software renderer at the original
-resolution. See [docs/PLAN.md](docs/PLAN.md).
+missions with full sound (SPU effects, reverb, XA music). Upscaled rendering, widescreen
+hack, and an in-game settings overlay. See [docs/PLAN.md](docs/PLAN.md).

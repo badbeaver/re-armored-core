@@ -1,0 +1,278 @@
+/* In-game settings overlay (Dear ImGui). F1, or Start + Select on a gamepad,
+ * opens it; the game is paused while it is open. Every change is written to
+ * acrecomp.ini at once (comments are kept) and takes effect immediately. */
+#include <SDL3/SDL.h>
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_sdlrenderer3.h>
+#include <stdio.h>
+#include <string.h>
+
+extern "C" {
+extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused;
+void gpu_set_scale(int scale);
+int gpu_scale(void);
+void host_toggle_fullscreen(void);
+const char *input_button_name(int i);
+int input_button_count(void);
+const char *input_ini_path(void);
+void input_reload(void);
+int input_ini_set(const char *section, const char *key, const char *value);
+const char *input_ini_get(const char *section, const char *key, const char *def);
+int input_ini_keys_for(const char *section, const char *button, char (*keys_out)[48], int max);
+}
+
+static SDL_Renderer *ov_ren;
+static SDL_Window *ov_win;
+static int select_tab = -1;   /* tests: open on this tab */
+static bool ov_ready, ov_open, ov_quit;
+
+/* Waiting for a key / gamepad control to bind to a PS1 button. */
+static enum { LISTEN_NONE, LISTEN_KEY, LISTEN_PAD } listen_kind;
+static int listen_btn;
+
+/* Buttons in a friendlier order than the pad's bit order, with what they do in this game. */
+static const struct { const char *name, *label; } BUTTONS[] = {
+    {"up", "Up (forward)"}, {"down", "Down (back)"}, {"left", "Left (turn left)"}, {"right", "Right (turn right)"},
+    {"l1", "L1 (strafe left)"}, {"r1", "R1 (strafe right)"}, {"l2", "L2 (look up)"}, {"r2", "R2 (look down)"},
+    {"cross", "Cross (boost)"}, {"square", "Square (right weapon)"}, {"triangle", "Triangle (left weapon)"},
+    {"circle", "Circle (switch weapon)"}, {"start", "Start"}, {"select", "Select"},
+};
+static const int NB = sizeof BUTTONS / sizeof BUTTONS[0];
+
+extern "C" void overlay_init(SDL_Window *win, SDL_Renderer *ren) {
+    if (ov_ready) return;
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO &io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    ImGui::StyleColorsDark();
+    ov_win = win;
+    ImGui_ImplSDL3_InitForSDLRenderer(win, ren);
+    ImGui_ImplSDLRenderer3_Init(ren);
+    ov_ren = ren;
+    ov_ready = true;
+}
+
+extern "C" int overlay_is_open(void) { return ov_open; }
+extern "C" void overlay_select_tab(int tab) { select_tab = tab; }
+extern "C" int overlay_quit_requested(void) { return ov_quit; }
+extern "C" void overlay_set_open(int on) { ov_open = on != 0; listen_kind = LISTEN_NONE; }
+
+static void set_and_reload(const char *section, const char *key, const char *value) {
+    input_ini_set(section, key, value);
+    input_reload();
+}
+
+/* Events while open. Returns 1 when the overlay used the event. */
+extern "C" int overlay_event(const SDL_Event *e) {
+    if (!ov_ready || !ov_open) return 0;
+    if (listen_kind == LISTEN_KEY && e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
+        if (e->key.scancode != SDL_SCANCODE_ESCAPE) {
+            const char *name = SDL_GetScancodeName(e->key.scancode);
+            if (name && *name) set_and_reload("keyboard", name, BUTTONS[listen_btn].name);
+        }
+        listen_kind = LISTEN_NONE;
+        return 1;
+    }
+    if (listen_kind == LISTEN_PAD) {
+        const char *ctl = nullptr;
+        char axis[48];
+        if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+            ctl = SDL_GetGamepadStringForButton((SDL_GamepadButton)e->gbutton.button);
+        else if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (e->gaxis.value > 24000 || e->gaxis.value < -24000)) {
+            SDL_GamepadAxis ax = (SDL_GamepadAxis)e->gaxis.axis;
+            const char *an = SDL_GetGamepadStringForAxis(ax);
+            if (ax == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || ax == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) ctl = an;
+            else if (an) { snprintf(axis, sizeof axis, "%s%c", an, e->gaxis.value < 0 ? '-' : '+'); ctl = axis; }
+        } else if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_ESCAPE) {
+            listen_kind = LISTEN_NONE;
+            return 1;
+        }
+        if (ctl) {
+            set_and_reload("gamepad", ctl, BUTTONS[listen_btn].name);
+            listen_kind = LISTEN_NONE;
+            return 1;
+        }
+        if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
+            e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) return 1;
+    }
+    ImGui_ImplSDL3_ProcessEvent(e);
+    return 1;
+}
+
+static bool ini_bool(const char *sec, const char *key, bool def) {
+    const char *v = input_ini_get(sec, key, def ? "true" : "false");
+    return !SDL_strcasecmp(v, "true") || !strcmp(v, "1") || !SDL_strcasecmp(v, "yes");
+}
+
+static void checkbox(const char *label, const char *sec, const char *key, bool def, const char *help) {
+    bool v = ini_bool(sec, key, def);
+    if (ImGui::Checkbox(label, &v)) set_and_reload(sec, key, v ? "true" : "false");
+    if (help && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", help);
+}
+
+static void slider(const char *label, const char *sec, const char *key, float def, float lo, float hi, const char *fmt) {
+    char d[32];
+    snprintf(d, sizeof d, "%g", def);
+    float v = (float)SDL_atof(input_ini_get(sec, key, d));
+    if (ImGui::SliderFloat(label, &v, lo, hi, fmt)) {
+        char out[32];
+        snprintf(out, sizeof out, "%.2f", v);
+        set_and_reload(sec, key, out);
+    }
+}
+
+static void tab_graphics(void) {
+    int scale = gpu_scale();
+    ImGui::TextWrapped("Internal resolution: the 3D is drawn at this multiple of 320x256. Higher is sharper and uses more CPU.");
+    if (ImGui::SliderInt("Resolution scale", &scale, 1, 8, "%dx")) {
+        char v[8];
+        snprintf(v, sizeof v, "%d", scale);
+        set_and_reload("graphics", "resolution_scale", v);
+        gpu_set_scale(scale);
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("(%dx%d)", 320 * scale, 256 * scale);
+    int filter = g_linear_filter ? 0 : 1;
+    const char *filters[] = {"Smooth (linear)", "Sharp (nearest)"};
+    if (ImGui::Combo("Scaling filter", &filter, filters, 2)) set_and_reload("graphics", "filter", filter ? "nearest" : "linear");
+    checkbox("Widescreen (16:9 hack)", "graphics", "widescreen", false,
+             "3D is drawn narrower and the picture is shown 16:9.\nThe HUD and 2D menus are stretched, and objects at the\nedges can appear late (the game culls for 4:3).");
+    bool fs = g_fullscreen != 0;
+    if (ImGui::Checkbox("Fullscreen (F11, Alt+Enter)", &fs)) {
+        host_toggle_fullscreen();
+        input_ini_set("graphics", "fullscreen", g_fullscreen ? "true" : "false");
+    }
+    checkbox("Hide the Raven's Nest logo's offset copy", "options", "hide_logo_shadow", false,
+             "The original game draws an offset copy behind the logo\nshown when entering the garage.");
+}
+
+static void tab_controls(void) {
+    ImGui::TextWrapped("Click + and press a key or gamepad control to add it; click a binding to remove it. Esc cancels.");
+    if (listen_kind != LISTEN_NONE)
+        ImGui::TextColored(ImVec4(1, 0.8f, 0.2f, 1), "Press a %s for %s...", listen_kind == LISTEN_KEY ? "key" : "gamepad button or stick direction",
+                           BUTTONS[listen_btn].label);
+    if (!ImGui::BeginTable("binds", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+        return;
+    ImGui::TableSetupColumn("PS1 button", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+    ImGui::TableSetupColumn("Keyboard", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+    ImGui::TableSetupColumn("Gamepad", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+    ImGui::TableHeadersRow();
+    for (int b = 0; b < NB; b++) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(BUTTONS[b].label);
+        for (int col = 0; col < 2; col++) {
+            ImGui::TableNextColumn();
+            const char *sec = col == 0 ? "keyboard" : "gamepad";
+            char keys[16][48];
+            int n = input_ini_keys_for(sec, BUTTONS[b].name, keys, 16);
+            ImGui::PushID(b * 2 + col);
+            for (int i = 0; i < n; i++) {
+                ImGui::PushID(i);
+                if (ImGui::SmallButton(keys[i])) set_and_reload(sec, keys[i], nullptr);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove %s", keys[i]);
+                ImGui::PopID();
+                ImGui::SameLine();
+            }
+            if (ImGui::SmallButton("+")) { listen_kind = col == 0 ? LISTEN_KEY : LISTEN_PAD; listen_btn = b; }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndTable();
+}
+
+static void button_combo(const char *label, const char *key, const char *def) {
+    const char *cur = input_ini_get("mouse", key, def);
+    if (ImGui::BeginCombo(label, cur)) {
+        if (ImGui::Selectable("none", !SDL_strcasecmp(cur, "none"))) set_and_reload("mouse", key, "none");
+        for (int b = 0; b < NB; b++)
+            if (ImGui::Selectable(BUTTONS[b].label, !SDL_strcasecmp(cur, BUTTONS[b].name))) set_and_reload("mouse", key, BUTTONS[b].name);
+        ImGui::EndCombo();
+    }
+}
+
+static void tab_mouse(void) {
+    ImGui::TextWrapped("Click in the game window to capture the mouse; Esc releases it. Moving it turns and looks.");
+    slider("Sensitivity", "mouse", "sensitivity", 1.0f, 0.1f, 5.0f, "%.2f");
+    checkbox("Invert Y", "mouse", "invert_y", false, nullptr);
+    ImGui::SeparatorText("Buttons");
+    button_combo("Left button", "left", "square");
+    button_combo("Right button", "right", "triangle");
+    button_combo("Middle button", "middle", "circle");
+    button_combo("Wheel", "wheel", "circle");
+    button_combo("Back (X1)", "x1", "none");
+    button_combo("Forward (X2)", "x2", "none");
+}
+
+static void tab_gamepad(void) {
+    slider("Dead zone", "options", "deadzone", 0.25f, 0.05f, 0.6f, "%.2f");
+    bool direct = SDL_strcasecmp(input_ini_get("options", "stick_aim", "direct"), "direct") == 0;
+    if (ImGui::Checkbox("Right stick aims directly (smooth, like the mouse)", &direct))
+        set_and_reload("options", "stick_aim", direct ? "direct" : "buttons");
+    slider("Turn speed", "options", "stick_turn_speed", 20, 4, 60, "%.0f");
+    slider("Look speed", "options", "stick_look_speed", 16, 4, 60, "%.0f");
+    checkbox("Invert look", "options", "invert_look", false, nullptr);
+    ImGui::TextDisabled("Stick and button bindings are on the Controls tab.");
+}
+
+static void tab_general(void) {
+    checkbox("Pause when the window is in the background", "options", "pause_unfocused", true, nullptr);
+    ImGui::Spacing();
+    ImGui::TextDisabled("Settings file: %s", input_ini_path());
+    ImGui::TextDisabled("Delete it to get the defaults back.");
+}
+
+/* Draw the overlay on top of what is already rendered (call before present). */
+extern "C" void overlay_draw(void) {
+    if (!ov_ready || !ov_open) return;
+    ImGui_ImplSDLRenderer3_NewFrame();
+    ImGui_ImplSDL3_NewFrame();
+    ImGui::NewFrame();
+    ImGuiIO &io = ImGui::GetIO();
+    /* the display's scale factor, or larger in a big window (1x per 720 lines) */
+    static float cur_scale = 1;
+    float want = io.DisplaySize.y / 720.0f, dpi = SDL_GetWindowDisplayScale(ov_win);
+    if (want < dpi) want = dpi;
+    if (want < 1) want = 1;
+    if (want != cur_scale) {
+        ImGui::GetStyle() = ImGuiStyle();
+        ImGui::StyleColorsDark();
+        ImGui::GetStyle().ScaleAllSizes(want);
+        cur_scale = want;
+    }
+    io.FontGlobalScale = want;
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 110));
+    ImVec2 size(io.DisplaySize.x * 0.8f, io.DisplaySize.y * 0.85f);
+    if (size.x > 900 * io.FontGlobalScale) size.x = 900 * io.FontGlobalScale;
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::Begin("Settings (game paused)", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    float footer = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
+    ImGui::BeginChild("tabs", ImVec2(0, -footer));
+    ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
+    if (ImGui::BeginTabBar("tabs")) {
+        if (ImGui::BeginTabItem("Graphics", nullptr, select_tab == 0 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_graphics(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Controls", nullptr, select_tab == 1 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_controls(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Mouse", nullptr, select_tab == 2 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_mouse(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Gamepad", nullptr, select_tab == 3 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_gamepad(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("General", nullptr, select_tab == 4 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_general(); ImGui::EndTabItem(); }
+        ImGui::EndTabBar();
+    }
+    select_tab = -1;
+    ImGui::PopItemWidth();
+    ImGui::EndChild();
+    ImGui::Separator();
+    if (ImGui::Button("Resume (F1)")) overlay_set_open(0);
+    ImGui::SameLine();
+    if (ImGui::Button("Quit game")) ov_quit = true;
+    ImGui::SameLine();
+    ImGui::TextDisabled("Changes are saved immediately.");
+    ImGui::End();
+    ImGui::Render();
+    ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), ov_ren);
+}

@@ -2,7 +2,11 @@
   "name": "armored-core-recomp",
   "version-string": "0.0.0",
   "dependencies": [
-    "sdl3"
+    "sdl3",
+    {
+      "name": "imgui",
+      "features": ["sdl3-binding", "sdl3-renderer-binding"]
+    }
   ],
   "builtin-baseline": "a883d1219da1209e38c5bec577673ae309788a89"
 }

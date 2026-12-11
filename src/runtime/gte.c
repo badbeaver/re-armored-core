@@ -171,7 +171,11 @@ static void rtp(Cpu *c, int n, int last) {
     }
     push_sz(c, lim_sz(res[2] >> 12));
     uint32_t div = unr_divide(C[26] & 0xFFFF, sz(c, 3));
-    int64_t x = check_mac0((int64_t)div * ir(c, 1) + (int32_t)C[24]);
+    /* Widescreen hack: projected X is narrowed to 3/4 around the screen centre,
+     * and the host shows the picture 16:9, so 3D keeps its proportions. */
+    int64_t px = (int64_t)div * ir(c, 1);
+    if (g_widescreen) px = px * 3 / 4;
+    int64_t x = check_mac0(px + (int32_t)C[24]);
     int64_t y = check_mac0((int64_t)div * ir(c, 2) + (int32_t)C[25]);
     push_sxy(c, lim_sxy(14, x >> 16), lim_sxy(13, y >> 16));
     D[24] = (uint32_t)(int32_t)y;

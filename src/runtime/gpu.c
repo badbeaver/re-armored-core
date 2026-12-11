@@ -1,12 +1,28 @@
-/* GPU: GP0/GP1 command processing and a software rasteriser into 1024x512
- * 15-bit VRAM. Display output is handed to the host layer at vblank. */
+﻿/* GPU: GP0/GP1 command processing and a software rasteriser into 1024x512
+ * 15-bit VRAM. Display output is handed to the host layer at vblank.
+ *
+ * Upscaling: with an internal scale S > 1 every drawing operation also goes to a
+ * second, S-times larger copy of VRAM (hv). Native VRAM stays authoritative: the
+ * game reads it back, textures are fetched from it, and at 1x nothing changes.
+ * Polygons are rasterised again at S x resolution with their exact vertex
+ * positions (sharper edges, smoother shading and texture mapping); sprites,
+ * lines, fills and CPU uploads become S x S blocks; VRAM copies copy the hi-res
+ * pixels too, so drawn pictures keep their resolution when the game moves them.
+ * The display is shown from hv, except 24-bit (movie) frames. */
 #include <stdio.h>
 #include "hw.h"
 
 #include <stdlib.h>
 #include <string.h>
+#include <SDL3/SDL.h>
 
 uint16_t vram[512][1024];
+
+static int S = 1;            /* internal resolution scale */
+static uint16_t *hv;         /* (512*S) rows of hv_stride = 1024*S pixels; NULL at 1x */
+static int hv_stride;
+static int in_tri;           /* plot() called by the native triangle rasteriser */
+static inline uint16_t *hpix(int x, int y) { return &hv[(size_t)y * hv_stride + x]; }
 
 /* ---- state ------------------------------------------------------------------ */
 
@@ -54,8 +70,23 @@ static inline uint16_t blend(uint16_t back, uint16_t front, int mode) {
     return (uint16_t)(r | (gg << 5) | (b << 10) | (front & 0x8000));
 }
 
+static inline void hi_put(uint16_t *p, uint16_t c, int semi, int semi_mode) {
+    if (g.mask_check && (*p & 0x8000)) return;
+    if (semi) c = blend(*p, c, semi_mode);
+    *p = c | (g.mask_set ? 0x8000 : 0);
+}
+
+/* One native pixel as an S x S block of the hi-res copy (x, y already in VRAM range). */
+static void hi_block(int x, int y, uint16_t c, int semi, int semi_mode) {
+    for (int j = 0; j < S; j++) {
+        uint16_t *p = hpix(x * S, y * S + j);
+        for (int i = 0; i < S; i++) hi_put(p + i, c, semi, semi_mode);
+    }
+}
+
 static inline void plot(int x, int y, uint16_t c, int semi, int semi_mode) {
     if (x < g.da_x1 || x > g.da_x2 || y < g.da_y1 || y > g.da_y2) return;
+    if (hv && !in_tri) hi_block(x & 1023, y & 511, c, semi, semi_mode);
     uint16_t *p = pix(x, y);
     if (g.mask_check && (*p & 0x8000)) return;
     if (semi) c = blend(*p, c, semi_mode);
@@ -153,6 +184,147 @@ static void triangle(Vtx v0, Vtx v1, Vtx v2, const Prim *p) {
     }
 }
 
+typedef struct {
+    Vtx v0, v1, v2;
+    Prim p;
+    int minx, maxx, miny, maxy;
+    double inv;
+    int64_t d[3], bias[3];
+    double dr, dg, db, du, dv;
+    uint16_t flat;
+} HiJob;
+
+static void hi_rows(const HiJob *j, int first, int step);
+
+/* Worker pool for large hi-res triangles: rows are interleaved between the
+ * calling thread and the workers, and the call returns when all are done, so
+ * drawing order (and the result) is the same as single-threaded. Workers spin
+ * briefly between jobs, then sleep. */
+static int n_workers;
+static SDL_AtomicInt job_gen, job_left, sleeping[16];
+static SDL_Semaphore *wake[16];
+static const HiJob *cur_job;
+
+static int SDLCALL hi_worker(void *arg) {
+    int id = (int)(intptr_t)arg, seen = 0;
+    for (;;) {
+        int spins = 0;
+        while (SDL_GetAtomicInt(&job_gen) == seen) {
+            if (++spins < 20000) { SDL_CPUPauseInstruction(); continue; }
+            SDL_SetAtomicInt(&sleeping[id], 1);
+            if (SDL_GetAtomicInt(&job_gen) == seen) SDL_WaitSemaphore(wake[id]);
+            SDL_SetAtomicInt(&sleeping[id], 0);
+            spins = 0;
+        }
+        seen = SDL_GetAtomicInt(&job_gen);
+        hi_rows(cur_job, id + 1, n_workers + 1);
+        SDL_AddAtomicInt(&job_left, -1);
+    }
+    return 0;
+}
+
+static void hi_parallel(const HiJob *j) {
+    cur_job = j;
+    SDL_SetAtomicInt(&job_left, n_workers);
+    SDL_AddAtomicInt(&job_gen, 1);
+    for (int i = 0; i < n_workers; i++)
+        if (SDL_GetAtomicInt(&sleeping[i])) SDL_SignalSemaphore(wake[i]);
+    hi_rows(j, 0, n_workers + 1);
+    while (SDL_GetAtomicInt(&job_left) > 0) SDL_CPUPauseInstruction();
+}
+
+static void hi_start_workers(void) {
+    if (n_workers) return;
+    int n = SDL_GetNumLogicalCPUCores() - 2;   /* leave the CPU thread and one more free */
+    if (n > 7) n = 7;
+    for (int i = 0; i < n; i++) {
+        wake[i] = SDL_CreateSemaphore(0);
+        if (!SDL_CreateThread(hi_worker, "gpu-hires", (void *)(intptr_t)i)) break;
+        n_workers = i + 1;
+    }
+}
+
+/* The same triangle at S x resolution: identical coverage rules and attribute
+ * maths on vertices scaled by S, so at S = 1 it would give the native result. */
+static void hi_triangle(Vtx v0, Vtx v1, Vtx v2, const Prim *p) {
+    int64_t area = edge(&v0, &v1, v2.x, v2.y);
+    if (area == 0) return;
+    if (area < 0) { Vtx t = v1; v1 = v2; v2 = t; area = -area; }
+    int nminx = v0.x, nmaxx = v0.x, nminy = v0.y, nmaxy = v0.y;
+    if (v1.x < nminx) nminx = v1.x; if (v1.x > nmaxx) nmaxx = v1.x;
+    if (v2.x < nminx) nminx = v2.x; if (v2.x > nmaxx) nmaxx = v2.x;
+    if (v1.y < nminy) nminy = v1.y; if (v1.y > nmaxy) nmaxy = v1.y;
+    if (v2.y < nminy) nminy = v2.y; if (v2.y > nmaxy) nmaxy = v2.y;
+    if (nmaxx - nminx >= 1024 || nmaxy - nminy >= 512) return;
+    v0.x *= S; v0.y *= S; v1.x *= S; v1.y *= S; v2.x *= S; v2.y *= S;
+    int minx = nminx * S, maxx = nmaxx * S, miny = nminy * S, maxy = nmaxy * S;
+    if (minx < g.da_x1 * S) minx = g.da_x1 * S;
+    if (miny < g.da_y1 * S) miny = g.da_y1 * S;
+    if (maxx > g.da_x2 * S + S - 1) maxx = g.da_x2 * S + S - 1;
+    if (maxy > g.da_y2 * S + S - 1) maxy = g.da_y2 * S + S - 1;
+    if (minx > maxx || miny > maxy) return;
+    int64_t sarea = area * S * S;
+    double inv = 1.0 / (double)sarea;
+
+    int bias0 = (v2.y < v1.y || (v2.y == v1.y && v2.x > v1.x)) ? 0 : -1;
+    int bias1 = (v0.y < v2.y || (v0.y == v2.y && v0.x > v2.x)) ? 0 : -1;
+    int bias2 = (v1.y < v0.y || (v1.y == v0.y && v1.x > v0.x)) ? 0 : -1;
+    /* edge(a, b, x, y) steps by -(b.y - a.y) per pixel in x */
+    int64_t d0 = -(int64_t)(v2.y - v1.y), d1 = -(int64_t)(v0.y - v2.y), d2 = -(int64_t)(v1.y - v0.y);
+    uint16_t flat = rgb15(v0.r, v0.g, v0.b);
+
+    /* attribute planes: value(x, y) = (w0*a0 + w1*a1 + w2*a2) / area, stepping by dA per pixel */
+#define PLANE(a) ((double)d0 * v0.a + (double)d1 * v1.a + (double)d2 * v2.a) * inv
+    double dr = PLANE(r), dg = PLANE(g), db = PLANE(b), du = PLANE(u), dv = PLANE(v);
+#undef PLANE
+    HiJob j = {v0, v1, v2, *p, minx, maxx, miny, maxy, inv, {d0, d1, d2}, {bias0, bias1, bias2}, dr, dg, db, du, dv, flat};
+    int rows = maxy - miny + 1;
+    if (n_workers && (int64_t)rows * (maxx - minx + 1) >= 4096 && rows >= 8) hi_parallel(&j);
+    else hi_rows(&j, 0, 1);
+}
+
+/* Rows first, first + step, ... of a prepared triangle. */
+static void hi_rows(const HiJob *j, int first, int step) {
+    Vtx v0 = j->v0, v1 = j->v1, v2 = j->v2;
+    const Prim *p = &j->p;
+    int minx = j->minx, maxx = j->maxx;
+    int64_t d0 = j->d[0], d1 = j->d[1], d2 = j->d[2], e[3];
+    const int64_t *d = j->d, *bias = j->bias;
+    double inv = j->inv, dr = j->dr, dg = j->dg, db = j->db, du = j->du, dv = j->dv;
+    uint16_t flat = j->flat;
+    for (int y = j->miny + first; y <= j->maxy; y += step) {
+        e[0] = edge(&v1, &v2, minx, y); e[1] = edge(&v2, &v0, minx, y); e[2] = edge(&v0, &v1, minx, y);
+        /* the span where every edge function (+ bias) is >= 0 */
+        int64_t lo = minx, hi = maxx;
+        for (int k = 0; k < 3; k++) {
+            int64_t w = e[k] + bias[k];
+            if (d[k] > 0) { if (w < 0) { int64_t t = minx + (-w + d[k] - 1) / d[k]; if (t > lo) lo = t; } }
+            else if (d[k] < 0) { if (w < 0) { hi = lo - 1; break; } int64_t t = minx + w / -d[k]; if (t < hi) hi = t; }
+            else if (w < 0) { hi = lo - 1; break; }
+        }
+        if (lo > hi) continue;
+        int64_t off = lo - minx;
+        double f0 = (double)(e[0] + d0 * off) * inv, f1 = (double)(e[1] + d1 * off) * inv, f2 = (double)(e[2] + d2 * off) * inv;
+        double r = f0 * v0.r + f1 * v1.r + f2 * v2.r + 1e-7, gg = f0 * v0.g + f1 * v1.g + f2 * v2.g + 1e-7;
+        double b = f0 * v0.b + f1 * v1.b + f2 * v2.b + 1e-7;
+        double u = f0 * v0.u + f1 * v1.u + f2 * v2.u + 1e-7, v = f0 * v0.v + f1 * v1.v + f2 * v2.v + 1e-7;
+        uint16_t *row = hpix(0, y);
+        for (int x = (int)lo; x <= (int)hi; x++, r += dr, gg += dg, b += db, u += du, v += dv) {
+            uint16_t c;
+            int semi = p->semi;
+            if (p->textured) {
+                uint16_t t = texel((int)u, (int)v, p->tpx, p->tpy, p->depth, p->clut_x, p->clut_y);
+                if (t == 0) continue;
+                semi = semi && (t & 0x8000);
+                c = p->raw ? t : p->shaded ? modulate(t, (int)r, (int)gg, (int)b) : modulate(t, v0.r, v0.g, v0.b);
+            } else {
+                c = p->shaded ? rgb15((int)r, (int)gg, (int)b) : flat;
+            }
+            hi_put(row + x, c, semi, p->semi_mode);
+        }
+    }
+}
+
 /* ---- primitives ------------------------------------------------------------------ */
 
 static inline int sx11(uint32_t v) { return ((int)(v << 21)) >> 21; } /* signed 11-bit */
@@ -210,8 +382,14 @@ static void polygon(void) {
     if (textured) { p.tpx = g.tp_x; p.tpy = g.tp_y; p.depth = g.depth; p.semi_mode = g.semi; }
     if (textured && !shaded && p.raw) { /* raw texture ignores colour */ }
     if (textured && !p.raw && !shaded) { for (int k = 1; k < n; k++) set_color(&v[k], cmd[0] & 0xFFFFFF); }
+    in_tri = 1;
     triangle(v[0], v[1], v[2], &p);
     if (quad) triangle(v[1], v[2], v[3], &p);
+    in_tri = 0;
+    if (hv) {
+        hi_triangle(v[0], v[1], v[2], &p);
+        if (quad) hi_triangle(v[1], v[2], v[3], &p);
+    }
 }
 
 static void line(Vtx a, Vtx b, int shaded, int semi) {
@@ -270,6 +448,15 @@ static void fill(void) {
     int w = ((cmd[2] & 0x3FF) + 15) & ~15, h = (cmd[2] >> 16) & 0x1FF;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) *pix(x0 + x, y0 + y) = c;
+    if (hv)
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int nx = (x0 + x) & 1023, ny = (y0 + y) & 511;
+                for (int j = 0; j < S; j++) {
+                    uint16_t *q = hpix(nx * S, ny * S + j);
+                    for (int i = 0; i < S; i++) q[i] = c;
+                }
+            }
 }
 
 static void copy_vram(void) {
@@ -282,6 +469,26 @@ static void copy_vram(void) {
             uint16_t *p = pix(dx + x, dy + y);
             if (g.mask_check && (*p & 0x8000)) continue;
             *p = line_buf[x] | (g.mask_set ? 0x8000 : 0);
+        }
+    }
+    if (hv) {
+        /* one native row (S hi-res rows) at a time through a buffer, as above */
+        static uint16_t *buf;
+        static int buf_n;
+        if (buf_n < 1024 * S * S) { free(buf); buf_n = 1024 * S * S; buf = malloc((size_t)buf_n * 2); }
+        for (int y = 0; y < h; y++) {
+            int ny = (sy + y) & 511, my = (dy + y) & 511;
+            for (int j = 0; j < S; j++)
+                for (int x = 0; x < w; x++)
+                    memcpy(buf + ((size_t)j * w + x) * S, hpix(((sx + x) & 1023) * S, ny * S + j), (size_t)S * 2);
+            for (int j = 0; j < S; j++)
+                for (int x = 0; x < w; x++) {
+                    uint16_t *d = hpix(((dx + x) & 1023) * S, my * S + j), *src = buf + ((size_t)j * w + x) * S;
+                    for (int i = 0; i < S; i++) {
+                        if (g.mask_check && (d[i] & 0x8000)) continue;
+                        d[i] = src[i] | (g.mask_set ? 0x8000 : 0);
+                    }
+                }
         }
     }
 }
@@ -351,6 +558,13 @@ static void exec(void) {
 }
 
 static void xfer_pixel(uint16_t p) {
+    if (hv) {
+        int nx = (xfer_in.x + xfer_in.cx) & 1023, ny = (xfer_in.y + xfer_in.cy) & 511;
+        for (int j = 0; j < S; j++) {
+            uint16_t *q = hpix(nx * S, ny * S + j);
+            for (int i = 0; i < S; i++) hi_put(q + i, p, 0, 0);
+        }
+    }
     uint16_t *d = pix(xfer_in.x + xfer_in.cx, xfer_in.y + xfer_in.cy);
     if (!(g.mask_check && (*d & 0x8000))) *d = p | (g.mask_set ? 0x8000 : 0);
     if (++xfer_in.cx == xfer_in.w) { xfer_in.cx = 0; if (++xfer_in.cy == xfer_in.h) xfer_in.active = 0; }
@@ -454,7 +668,7 @@ int gpu_field(void) { return g.field; }
 
 /* ---- display ------------------------------------------------------------------------ */
 
-void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip, int x_count,
+void host_present(const uint16_t *base, int stride, const int *rows, int x, int x_skip, int x_count,
                   int w, int h, int rgb24, int enabled);
 
 /* The picture a TV shows: the standard PAL window is lines 23h-123h and video
@@ -485,7 +699,35 @@ void gpu_vblank(void) {
     int count = (h2 - (h1 > VIS_CLK0 ? h1 : VIS_CLK0)) / div;
     if (count > w - skip) count = w - skip;
     if (count < 0) count = 0;
-    host_present(&vram[0][0], rows, x, skip, count, w, h, g.rgb24, g.disp_enabled);
+    for (int j = 0; j < h; j++) if (rows[j] >= 0) rows[j] &= 511;
+    if (!hv || g.rgb24) {
+        host_present(&vram[0][0], 1024, rows, x, skip, count, w, h, g.rgb24, g.disp_enabled);
+        return;
+    }
+    static int *hrows;
+    static int hrows_n;
+    if (hrows_n < h * S) { free(hrows); hrows_n = h * S; hrows = malloc(sizeof(int) * (size_t)hrows_n); }
+    for (int j = 0; j < h * S; j++) hrows[j] = rows[j / S] < 0 ? -1 : rows[j / S] * S + j % S;
+    host_present(hv, hv_stride, hrows, (x & 1023) * S, skip * S, count * S, w * S, h * S, 0, g.disp_enabled);
 }
+
+/* Change the internal resolution; the hi-res copy starts as native VRAM enlarged. */
+void gpu_set_scale(int scale) {
+    if (scale < 1) scale = 1;
+    if (scale > 8) scale = 8;
+    if (scale == S && (hv != NULL) == (scale > 1)) return;
+    free(hv);
+    hv = NULL;
+    S = scale;
+    hv_stride = 1024 * S;
+    if (S == 1) return;
+    hv = malloc((size_t)hv_stride * 512 * S * 2);
+    if (S >= 2 && !getenv("AC_HIRES_1T")) hi_start_workers();
+    if (!hv) { fprintf(stderr, "[gpu] no memory for %dx resolution\n", S); S = 1; return; }
+    for (int y = 0; y < 512 * S; y++)
+        for (int x = 0; x < hv_stride; x++) *hpix(x, y) = vram[y / S][x / S];
+}
+
+int gpu_scale(void) { return S; }
 
 void gpu_init(void) { gp1(0); }

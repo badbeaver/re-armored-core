@@ -27,7 +27,7 @@
 - [x] M3: in-mission gameplay, audio, saves (memory card to file)
 - [x] M4: SDL3 gamepad with both sticks, rebindable controls
 - [x] M5: mouse + keyboard aim (and true analog right stick)
-- [ ] M6: hardware renderer, upscaling, widescreen
+- [x] M6: upscaled renderer, widescreen, settings overlay
 
 ## Findings so far (M0)
 - Disc: **SCES-00842** (Europe, PAL; English, French, German, Italian, plus files tagged `RU`).
@@ -146,3 +146,26 @@ splat calls functions (harmless, never called).
   angle (look hook, clamped to +-300h).
 - Checked headless with `--aim`: 20 counts x 60 frames turned exactly 600 units, and
   only the player; -10 x 60 looked up exactly 300.
+
+## M6 notes
+
+- Upscaling stays in the software renderer instead of a GPU API: native VRAM remains
+  exact (the game reads it back, draws into textures and samples them), and an S x
+  larger copy receives the same drawing. Polygons are rasterised again at S x with
+  the same fill rule and attribute maths on the exact vertex positions; sprites,
+  lines, fills and uploads become S x S blocks; VRAM-to-VRAM copies copy the hi-res
+  pixels, so moved pictures keep their resolution. 24-bit (movie) frames are shown
+  from native VRAM. At 1x nothing changes (headless tests use 1x).
+- Speed: each row's span is solved from the edge functions and attributes step
+  incrementally; triangles of 4096+ pixels have their rows interleaved over a
+  worker pool (cores - 2, max 7), so the result is identical to one thread
+  (byte-identical 4x frame checked). Mission frame times: 1x 1.7 ms, 2x 3.8 ms,
+  4x 6 ms, 8x 15.5 ms (16 threads).
+- Widescreen: RTPS/RTPT multiply the projected X by 3/4 before adding OFX; the host
+  shows the picture 16:9. The game culls objects for its 4:3 view, so things at the
+  edges can appear late, as with emulator widescreen hacks.
+- Overlay: Dear ImGui (SDL3 + SDL_Renderer backends) in `overlay.cpp`. It edits the
+  ini line by line (`input_ini_set`, keeping comments; missing sections are added)
+  and reloads the bindings; tested in `input_test`.
+- Not done: a GPU-API renderer (texture filtering, PGXP-style sub-pixel vertices).
+  The game's GTE output is integer pixels, so wobble remains at any scale.

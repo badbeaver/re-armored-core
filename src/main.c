@@ -17,6 +17,8 @@
  *     --config FILE    controls file (default acrecomp.ini, written on first run)
  *     --aim F:DX:DY:N  move the mouse by DX,DY counts each frame for N frames (tests)
  *     --ramdump F:FILE save main RAM to FILE at frame F (for finding game variables)
+ *     --scale N        internal resolution scale 1-8 (headless default 1)
+ *     --widescreen     16:9 hack
  *     --trace          log hardware and BIOS activity
  */
 #include <SDL3/SDL.h>
@@ -32,6 +34,8 @@ void memcard_init(const char *dir);
 void host_audio_close(void);
 
 extern int g_headless, g_frame_limit, g_trace;
+extern int g_render_scale, g_widescreen;
+void gpu_set_scale(int scale);
 extern const char *g_dump_path;
 extern int g_shot_every, g_turbo, g_trace_from, g_mute;
 extern const char *g_wav_path;
@@ -44,7 +48,7 @@ int host_add_aim(const char *spec);
 
 int main(int argc, char **argv) {
     const char *exe = NULL, *cue = NULL, *saves_dir = "saves", *config = "acrecomp.ini";
-    int smoke = 0;
+    int smoke = 0, cli_scale = 0, cli_widescreen = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--smoke")) smoke = 1;
         else if (!strcmp(argv[i], "--boot") && i + 1 < argc) exe = argv[++i];
@@ -70,6 +74,8 @@ int main(int argc, char **argv) {
             if (!host_add_ramdump(argv[++i])) { fprintf(stderr, "bad --ramdump %s\n", argv[i]); return 2; }
         }
         else if (!strcmp(argv[i], "--stall") && i + 1 < argc) g_stall_frames = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--scale") && i + 1 < argc) cli_scale = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--widescreen")) cli_widescreen = 1;
     }
 
     if (!SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO | SDL_INIT_AUDIO) | SDL_INIT_GAMEPAD)) {
@@ -85,7 +91,16 @@ int main(int argc, char **argv) {
     SDL_free(pads);
 
     int rc = 0;
-    if (exe) { memcard_init(saves_dir); if (!g_headless) input_init(config); diag_start_watchdog(); rc = runtime_boot(exe, cue); }
+    if (exe) {
+        memcard_init(saves_dir);
+        if (!g_headless) input_init(config);
+        else g_render_scale = 1;           /* tests compare pictures at the original size */
+        if (cli_scale) g_render_scale = cli_scale;
+        if (cli_widescreen >= 0) g_widescreen = cli_widescreen;
+        gpu_set_scale(g_render_scale);
+        diag_start_watchdog();
+        rc = runtime_boot(exe, cue);
+    }
     else if (!smoke) SDL_Log("nothing to do: pass --boot EXE --cue CUE (see README)");
     host_audio_close();
     SDL_Quit();

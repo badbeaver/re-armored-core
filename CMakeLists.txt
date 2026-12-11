@@ -5,6 +5,7 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
 
 find_package(SDL3 CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
 
 # Watch build (preset clang-cl-watch): every game store can be reported, see
 # AC_WATCH in src/runtime/diag.c. Slower; only for finding game variables.
@@ -31,8 +32,9 @@ endif()
 add_library(runtime STATIC
   src/runtime/runtime.c src/runtime/sched_irq.c src/runtime/bios.c src/runtime/io.c
   src/runtime/dma.c src/runtime/gpu.c src/runtime/cdrom.c src/runtime/gte.c
-    src/runtime/mdec.c src/runtime/memcard.c src/runtime/spu.c src/runtime/diag.c src/runtime/input.c src/runtime/aim.c src/runtime/host.c)
-target_link_libraries(runtime PUBLIC recomp_game SDL3::SDL3)
+    src/runtime/mdec.c src/runtime/memcard.c src/runtime/spu.c src/runtime/diag.c src/runtime/input.c src/runtime/aim.c src/runtime/host.c
+    src/runtime/overlay.cpp)
+target_link_libraries(runtime PUBLIC recomp_game SDL3::SDL3 imgui::imgui)
 target_compile_definitions(runtime PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 add_executable(acrecomp src/main.c)

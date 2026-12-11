@@ -48,6 +48,10 @@ int aim_active(void);
 void aim_rate(float yaw, float pitch);
 int g_pause_unfocused = 1;
 int g_hide_logo_shadow = 0;
+int g_render_scale = 3;      /* internal resolution (1 = original 320x256) */
+int g_linear_filter = 1;     /* smooth scaling to the window */
+int g_widescreen = 0;        /* 16:9 hack (GTE projection narrowed) */
+int g_fullscreen = 0;
 
 static const char *DEFAULT_INI =
 "# armored-core-recomp controls. Delete this file to get the defaults back.\n"
@@ -88,6 +92,16 @@ static const char *DEFAULT_INI =
 "pause_unfocused = true\n"
 "# enhancement: hide the offset copy drawn behind the Raven's Nest logo (the original shows it)\n"
 "hide_logo_shadow = false\n"
+"\n"
+"[graphics]\n"
+"# internal resolution: 1 = original (320x256), 2-8 = sharper 3D (more CPU)\n"
+"resolution_scale = 3\n"
+"# scaling to the window: linear (smooth) or nearest (sharp pixels)\n"
+"filter = linear\n"
+"# 16:9 hack: 3D is drawn narrower and the picture shown wider; 2D menus and HUD stretch\n"
+"widescreen = false\n"
+"# F11 or Alt+Enter toggles\n"
+"fullscreen = false\n"
 "\n"
 "[mouse]\n"
 "# Click in the window to capture the mouse; Esc releases it. Moving it turns and looks.\n"
@@ -130,6 +144,15 @@ static void bind(const char *section, char *k, char *v) {
         fprintf(stderr, "[input] unknown mouse setting '%s'\n", k);
         return;
     }
+    if (!strcmp(section, "graphics")) {
+        int on = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
+        if (!strcmp(k, "resolution_scale")) g_render_scale = SDL_atoi(v);
+        else if (!strcmp(k, "filter")) g_linear_filter = SDL_strcasecmp(v, "nearest") != 0;
+        else if (!strcmp(k, "widescreen")) g_widescreen = on;
+        else if (!strcmp(k, "fullscreen")) g_fullscreen = on;
+        else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
+        return;
+    }
     if (!strcmp(section, "options")) {
         if (!strcmp(k, "stick_aim")) { stick_direct = !SDL_strcasecmp(v, "direct"); return; }
         if (!strcmp(k, "stick_turn_speed")) { stick_turn_speed = (float)SDL_atof(v); return; }
@@ -168,7 +191,10 @@ static void bind(const char *section, char *k, char *v) {
     }
 }
 
+static char ini_file[512];
+
 void input_init(const char *ini_path) {
+    SDL_strlcpy(ini_file, ini_path, sizeof ini_file);
     FILE *f = fopen(ini_path, "rb");
     if (!f) {
         FILE *w = fopen(ini_path, "wb");
@@ -283,4 +309,139 @@ uint16_t input_buttons(void) {
     if ((down & (1u << B_UP)) && (down & (1u << B_DOWN))) down &= ~((1u << B_UP) | (1u << B_DOWN));
     if ((down & (1u << B_LEFT)) && (down & (1u << B_RIGHT))) down &= ~((1u << B_LEFT) | (1u << B_RIGHT));
     return (uint16_t)~down;
+}
+
+/* ---- settings editing (the in-game overlay) --------------------------------------- */
+
+const char *input_button_name(int i) { return i >= 0 && i < NBTN ? btn_names[i] : NULL; }
+int input_button_count(void) { return NBTN; }
+const char *input_ini_path(void) { return ini_file; }
+
+/* Forget every binding and option, then read the ini again. Graphics values
+ * keep their current value unless the file sets them. */
+void input_reload(void) {
+    nkeys = npbtn = npaxis = 0;
+    deadzone = 0.25f; invert_look = 0; stick_direct = 1;
+    stick_turn_speed = 20.0f; stick_look_speed = 16.0f;
+    static const int mouse_default[6] = {B_SQUARE, B_CIRCLE, B_TRIANGLE, -1, -1, B_CIRCLE};
+    memcpy(mouse_btn, mouse_default, sizeof mouse_btn);
+    SDL_strlcpy(proportional_axes, "rightx righty", sizeof proportional_axes);
+    g_mouse_sens = 1.0f; g_mouse_invert = 0; g_pause_unfocused = 1; g_hide_logo_shadow = 0;
+    if (ini_file[0]) input_init(ini_file);
+}
+
+#define INI_MAXLINES 1024
+typedef struct { char *line[INI_MAXLINES]; int n; } IniText;
+
+static void ini_load(IniText *t) {
+    t->n = 0;
+    FILE *f = fopen(ini_file, "rb");
+    if (!f) return;
+    char buf[512];
+    while (t->n < INI_MAXLINES && fgets(buf, sizeof buf, f)) {
+        size_t n = strlen(buf);
+        while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
+        t->line[t->n++] = SDL_strdup(buf);
+    }
+    fclose(f);
+}
+
+static void ini_free(IniText *t) { for (int i = 0; i < t->n; i++) SDL_free(t->line[i]); t->n = 0; }
+
+/* Parsed copy for the overlay's many reads per frame; dropped on every write. */
+static IniText ini_cache;
+static int ini_cache_ok;
+static const IniText *ini_cached(void) {
+    if (!ini_cache_ok) { ini_free(&ini_cache); ini_load(&ini_cache); ini_cache_ok = 1; }
+    return &ini_cache;
+}
+
+/* Splits a copy of a line into section / key / value; returns 1 for "[section]", 2 for "key = value". */
+static int ini_parse(const char *line, char *sec, size_t secn, char *key, size_t keyn, char *val, size_t valn) {
+    char tmp[512];
+    SDL_strlcpy(tmp, line, sizeof tmp);
+    char *s = trim(tmp);
+    if (!*s || *s == '#' || *s == ';') return 0;
+    if (*s == '[') { char *e = strchr(s, ']'); if (!e) return 0; *e = 0; SDL_strlcpy(sec, s + 1, secn); return 1; }
+    char *eq = strchr(s, '=');
+    if (!eq) return 0;
+    *eq = 0;
+    char *v = trim(eq + 1), *hash = strchr(v, '#');
+    if (hash) { *hash = 0; v = trim(v); }
+    SDL_strlcpy(key, trim(s), keyn);
+    SDL_strlcpy(val, v, valn);
+    return 2;
+}
+
+/* Set "key = value" in [section] (value NULL: remove the key). Comments and the
+ * order of everything else are kept; a missing key goes after the section's last
+ * setting and a missing section is added at the end. */
+int input_ini_set(const char *section, const char *key, const char *value) {
+    IniText t;
+    ini_load(&t);
+    char sec[64] = "", k[128], v[256];
+    int found = 0, last_in_sec = -1, sec_seen = 0;
+    for (int i = 0; i < t.n; i++) {
+        int kind = ini_parse(t.line[i], sec, sizeof sec, k, sizeof k, v, sizeof v);
+        if (kind == 1 && !SDL_strcasecmp(sec, section)) { sec_seen = 1; last_in_sec = i; }
+        if (kind != 2 || SDL_strcasecmp(sec, section) || SDL_strcasecmp(k, key)) {
+            if (kind == 2 && !SDL_strcasecmp(sec, section)) last_in_sec = i;
+            continue;
+        }
+        if (value && !found) {
+            char out[512];
+            SDL_snprintf(out, sizeof out, "%s = %s", key, value);
+            SDL_free(t.line[i]); t.line[i] = SDL_strdup(out);
+            last_in_sec = i;
+        } else { /* removed, or a duplicate of the key just set */
+            SDL_free(t.line[i]);
+            memmove(&t.line[i], &t.line[i + 1], sizeof(char *) * (size_t)(t.n - i - 1));
+            t.n--; i--;
+        }
+        found = 1;
+    }
+    if (value && !found && t.n + 3 < INI_MAXLINES) {
+        char out[512];
+        SDL_snprintf(out, sizeof out, "%s = %s", key, value);
+        if (!sec_seen) {
+            if (t.n && t.line[t.n - 1][0]) t.line[t.n++] = SDL_strdup("");
+            char head[80];
+            SDL_snprintf(head, sizeof head, "[%s]", section);
+            t.line[t.n++] = SDL_strdup(head);
+            t.line[t.n++] = SDL_strdup(out);
+        } else {
+            memmove(&t.line[last_in_sec + 2], &t.line[last_in_sec + 1], sizeof(char *) * (size_t)(t.n - last_in_sec - 1));
+            t.line[last_in_sec + 1] = SDL_strdup(out);
+            t.n++;
+        }
+    }
+    FILE *f = fopen(ini_file, "wb");
+    int ok = f != NULL;
+    ini_cache_ok = 0;
+    if (f) { for (int i = 0; i < t.n; i++) fprintf(f, "%s\n", t.line[i]); fclose(f); }
+    ini_free(&t);
+    return ok;
+}
+
+/* The value of key in [section], or def. */
+const char *input_ini_get(const char *section, const char *key, const char *def) {
+    static char result[256];
+    const IniText *t = ini_cached();
+    char sec[64] = "", k[128], v[256];
+    const char *r = def;
+    for (int i = 0; i < t->n; i++)
+        if (ini_parse(t->line[i], sec, sizeof sec, k, sizeof k, v, sizeof v) == 2 &&
+            !SDL_strcasecmp(sec, section) && !SDL_strcasecmp(k, key)) { SDL_strlcpy(result, v, sizeof result); r = result; }
+    return r;
+}
+
+/* The keys in [section] bound to a PS1 button; returns how many (at most max). */
+int input_ini_keys_for(const char *section, const char *button, char (*keys_out)[48], int max) {
+    const IniText *t = ini_cached();
+    char sec[64] = "", k[128], v[256];
+    int n = 0;
+    for (int i = 0; i < t->n && n < max; i++)
+        if (ini_parse(t->line[i], sec, sizeof sec, k, sizeof k, v, sizeof v) == 2 &&
+            !SDL_strcasecmp(sec, section) && !SDL_strcasecmp(v, button)) SDL_strlcpy(keys_out[n++], k, 48);
+    return n;
 }
