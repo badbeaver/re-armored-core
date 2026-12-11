@@ -1,0 +1,25 @@
+# Game data is never committed: users supply their own disc dump.
+game/*
+!game/README.md
+*.bin
+*.cue
+*.iso
+*.img
+*.chd
+*.exe
+SCUS_*
+SLUS_*
+SLPS_*
+SCES_*
+
+# Generated recompiler output (derived from the game binary)
+src/recomp/generated/
+
+# Build
+build/
+out/
+.vs/
+CMakeUserPresets.json
+__pycache__/
+*.pyc
+.venv/
