@@ -128,6 +128,41 @@ int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y) {
     return 1;
 }
 
+/* Vertex identity (for frame interpolation, interp.c): each projected vertex gets
+ * a key from where its input came from (the address lwc2 loaded VXYn from; or its
+ * coordinates if set otherwise) and how often that source was projected since the
+ * current drawing list started, so the same vertex of the same object instance
+ * gets the same key frame after frame. The renderer finds it by the screen word,
+ * as the sub-pixel positions above. Two vertices on the same word in one frame
+ * make the word ambiguous (no key). */
+#define KEY_BITS 18
+#define OCC_BITS 15
+#define KEY_AMBIG 0xFFFFFFFFu
+static struct { uint32_t word, gen, key; } vkey[1u << KEY_BITS];
+static struct { uint32_t base, gen, n; } occ[1u << OCC_BITS];
+static uint32_t vgen = 1;
+static uint32_t vsrc[3];        /* lwc2 address of VXY0-2 (0: written otherwise) */
+void gte_vertex_list(void) { vgen++; }
+uint32_t gte_vertex_key(uint32_t word) {
+    uint32_t h = (word * 2654435761u) >> (32 - KEY_BITS);
+    if (vkey[h].word != word || vgen - vkey[h].gen > 4 || vkey[h].key == KEY_AMBIG) return 0;
+    return vkey[h].key;
+}
+static void vertex_key(uint32_t word, uint32_t src, int32_t vx, int32_t vy, int32_t vz) {
+    uint32_t base = src ? src * 2654435761u : ((uint32_t)vx * 73856093u) ^ ((uint32_t)vy * 19349663u) ^ ((uint32_t)vz * 83492791u) ^ 0x5bd1e995u;
+    uint32_t i = (base * 0x9E3779B1u) >> (32 - OCC_BITS), n = 0;
+    for (int probe = 0; probe < 16; probe++, i = (i + 1) & ((1u << OCC_BITS) - 1)) {
+        if (occ[i].gen != vgen) { occ[i].base = base; occ[i].gen = vgen; occ[i].n = 0; }
+        if (occ[i].base == base) { n = occ[i].n++; break; }
+    }
+    uint32_t key = (base ^ (n * 0x85EBCA6Bu)) * 0xC2B2AE35u;
+    key ^= key >> 16;
+    if (key == 0 || key == KEY_AMBIG) key = 1;
+    uint32_t h = (word * 2654435761u) >> (32 - KEY_BITS);
+    if (vkey[h].word == word && vkey[h].gen == vgen && vkey[h].key != key) vkey[h].key = KEY_AMBIG;
+    else { vkey[h].word = word; vkey[h].gen = vgen; vkey[h].key = key; }
+}
+
 static void push_sxy(Cpu *c, int32_t x, int32_t y) {
     D[12] = D[13]; D[13] = D[14];
     D[14] = ((uint32_t)y << 16) | ((uint32_t)x & 0xFFFF);
@@ -204,6 +239,7 @@ static void rtp(Cpu *c, int n, int last) {
         uint32_t h = prec_hash(D[14]);
         prec[h].word = D[14]; prec[h].frame = prec_frame; prec[h].x = (int32_t)x; prec[h].y = (int32_t)y;
     }
+    if (g_interp_on) vertex_key(D[14], vsrc[n], v[0], v[1], v[2]);
     D[24] = (uint32_t)(int32_t)y;
     if (last) {
         int64_t m0 = check_mac0((int64_t)div * lo16(C[27]) + (int32_t)C[28]);
@@ -444,6 +480,7 @@ uint32_t gte_mfc2(Cpu *c, int reg) {
 }
 
 void gte_mtc2(Cpu *c, int reg, uint32_t v) {
+    if (reg == 0 || reg == 2 || reg == 4) vsrc[reg / 2] = 0;
     switch (reg) {
     case 15: D[12] = D[13]; D[13] = D[14]; D[14] = v; D[15] = v; break;
     case 28:
@@ -464,6 +501,11 @@ void gte_mtc2(Cpu *c, int reg, uint32_t v) {
     case 31: break; /* LZCR is read-only */
     default: D[reg] = v; break;
     }
+}
+
+void gte_lwc2(Cpu *c, int reg, uint32_t addr) {
+    gte_mtc2(c, reg, mem_r32(addr));
+    if (reg == 0 || reg == 2 || reg == 4) vsrc[reg / 2] = addr;
 }
 
 uint32_t gte_cfc2(Cpu *c, int reg) {

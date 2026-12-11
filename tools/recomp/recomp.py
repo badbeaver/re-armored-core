@@ -222,7 +222,7 @@ def simple(pc: int, w: int, st: Stats) -> str:
     elif op == 42: return f"mem_swl({addr}, {R(rt)});"
     elif op == 43: return f"mem_w32({addr}, {R(rt)});"
     elif op == 46: return f"mem_swr({addr}, {R(rt)});"
-    elif op == 50: return f"gte_mtc2(c, {rt}, mem_r32({addr}));"
+    elif op == 50: return f"gte_lwc2(c, {rt}, {addr});"
     elif op == 58: return f"mem_w32({addr}, gte_mfc2(c, {rt}));"
     st.invalid += 1
     return f"recomp_invalid(c, {u32(pc)}, {u32(w)});"

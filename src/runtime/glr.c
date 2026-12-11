@@ -27,6 +27,7 @@ extern uint16_t vram[512][1024];
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 /* ---- function loading ------------------------------------------------------------ */
 
@@ -121,6 +122,8 @@ static int cpu_w, cpu_h;
 static GLuint draw_prog, show_prog, vao, vbo;
 static GLint u_draw_size, u_draw_pass, u_show_rect, u_show_src, u_show_smooth;
 static GLuint draw_fbo(void) { return samples > 1 ? ms_fbo : hi_fbo; }
+static GLuint itp_tex, itp_fbo, itp_rb, itp_ms_fbo;   /* interpolated picture (and its MSAA target) */
+static int itp_w, itp_h, itp_samples, show_itp;
 
 /* What to show: the hi-res VRAM region (in native pixels: x, y, w, h) placed at
  * (ox, oy) in a picture of pw x ph native pixels; or, from the software path, a
@@ -378,9 +381,49 @@ static void upload_dirty(void) {
 
 /* blend: 0 none, 1-4 PS1 semi-transparency mode 0-3; split: textured semi-
  * transparent (drawn as opaque texels, then blended texels) */
-static struct { int blend, split, x0, y0, x1, y1; } cur, want;
+typedef struct { int blend, split, x0, y0, x1, y1; } State;
+static State cur, want;
 static GV *verts;
+static float *deltas;           /* per vertex: dx, dy (frame interpolation) */
 static int n_verts, cap_verts;
+
+/* ---- recording (frame interpolation) ----------------------------------------------- */
+
+typedef struct { int fill; State st; int first, count; uint16_t color; } RecOp;
+typedef struct {
+    int y, valid;
+    RecOp *ops; int n_ops, cap_ops;
+    GV *v; float *d; int n_v, cap_v;
+} Rec;
+static Rec recs[2];
+static Rec *rec;                /* being recorded (NULL: none) */
+#define REC_MAX_VERTS (1 << 20)
+
+static RecOp *rec_op(void) {
+    if (rec->n_ops == rec->cap_ops) { rec->cap_ops = rec->cap_ops ? rec->cap_ops * 2 : 256; rec->ops = realloc(rec->ops, sizeof(RecOp) * (size_t)rec->cap_ops); }
+    return &rec->ops[rec->n_ops++];
+}
+
+static void rec_batch(void) {
+    if (!rec || !rec->valid) return;
+    if (rec->n_v + n_verts > REC_MAX_VERTS) { rec->valid = 0; return; }
+    if (rec->n_v + n_verts > rec->cap_v) {
+        rec->cap_v = (rec->n_v + n_verts) * 2;
+        rec->v = realloc(rec->v, sizeof(GV) * (size_t)rec->cap_v);
+        rec->d = realloc(rec->d, sizeof(float) * 2 * (size_t)rec->cap_v);
+    }
+    memcpy(rec->v + rec->n_v, verts, sizeof(GV) * (size_t)n_verts);
+    memcpy(rec->d + 2 * rec->n_v, deltas, sizeof(float) * 2 * (size_t)n_verts);
+    RecOp *o = rec_op();
+    o->fill = 0; o->st = cur; o->first = rec->n_v; o->count = n_verts;
+    rec->n_v += n_verts;
+}
+
+static void rec_fill(int x, int y, int w, int h, uint16_t c) {
+    if (!rec || !rec->valid) return;
+    RecOp *o = rec_op();
+    o->fill = 1; o->st.x0 = x; o->st.y0 = y; o->st.x1 = x + w - 1; o->st.y1 = y + h - 1; o->color = c;
+}
 
 static void set_blend(int mode) {
     if (mode == 0) { GL(Disable)(GL_BLEND); return; }
@@ -423,6 +466,7 @@ void glr_flush(void) {
     }
     GL(Disable)(GL_SCISSOR_TEST);
     set_blend(0);
+    rec_batch();
     n_verts = 0;
 }
 
@@ -433,7 +477,9 @@ static GV *reserve(int n) {
     if (n_verts + n > cap_verts) {
         cap_verts = (n_verts + n) * 2;
         verts = realloc(verts, sizeof(GV) * (size_t)cap_verts);
+        deltas = realloc(deltas, sizeof(float) * 2 * (size_t)cap_verts);
     }
+    memset(deltas + 2 * n_verts, 0, sizeof(float) * 2 * (size_t)n);
     GV *v = verts + n_verts;
     n_verts += n;
     return v;
@@ -492,6 +538,8 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
         o[i].u = (float)vs[i]->u; o[i].v = (float)vs[i]->v;
         o[i].r = (uint8_t)vs[i]->r; o[i].g = (uint8_t)vs[i]->g; o[i].b = (uint8_t)vs[i]->b; o[i].a = 255;
         o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags;
+        float *d = deltas + 2 * (o - verts + i);
+        d[0] = vs[i]->dx; d[1] = vs[i]->dy;
     }
     if (!p->shaded) for (int i = 1; i < 3; i++) { o[i].r = o[0].r; o[i].g = o[0].g; o[i].b = o[0].b; }
 }
@@ -534,6 +582,7 @@ void glr_block(int x, int y, int r, int g, int b, int semi, int semi_mode) {
 void glr_fill(int x, int y, int w, int h, uint16_t c) {
     if (!S) return;
     glr_flush();
+    rec_fill(x, y, w, h, c);
     bind_hi();
     GL(Enable)(GL_SCISSOR_TEST);
     GL(ClearColor)((float)((c & 31) << 3) / 255.0f, (float)(((c >> 5) & 31) << 3) / 255.0f, (float)(((c >> 10) & 31) << 3) / 255.0f, 1);
@@ -603,6 +652,8 @@ int glr_set_scale(int s, int n) {
     if (tmp_fbo) { GL(DeleteFramebuffers)(1, &tmp_fbo); tmp_fbo = 0; }
     if (tmp_tex) { GL(DeleteTextures)(1, &tmp_tex); tmp_tex = 0; }
     tmp_w = tmp_h = 0;
+    recs[0].valid = recs[1].valid = 0;   /* recorded at the old scale */
+    rec = NULL;
     fprintf(stderr, "[gl] picture at %dx (%dx%d)%s", S, 1024 * S, 512 * S, samples > 1 ? "" : "\n");
     if (samples > 1) fprintf(stderr, ", %dx MSAA\n", samples);
     any_dirty = 1;
@@ -613,6 +664,83 @@ int glr_set_scale(int s, int n) {
 
 int glr_scale(void) { return S; }
 int glr_samples(void) { return S ? samples : 0; }
+
+/* ---- frame interpolation ----------------------------------------------------------- */
+
+void glr_record(int y) {
+    if (!ready || !S) { rec = NULL; return; }
+    glr_flush();
+    if (y < 0) { rec = NULL; return; }
+    rec = recs[0].y == y ? &recs[0] : recs[1].y == y ? &recs[1] : (rec == &recs[0] ? &recs[1] : &recs[0]);
+    rec->y = y; rec->valid = 1; rec->n_ops = 0; rec->n_v = 0;
+}
+
+/* Draw the shown buffer's recorded frame again, each vertex moved (1 - a) of the
+ * way back to where it was the frame before, into itp_tex (the shown part only:
+ * the viewport is shifted so hi-res coordinates work unchanged). */
+void glr_interp(float a) {
+    show_itp = 0;
+    if (!ready || !S || a >= 1.0f || !frame.gl || frame.w <= 0 || frame.h <= 0) return;
+    Rec *r = recs[0].y == frame.y ? &recs[0] : recs[1].y == frame.y ? &recs[1] : NULL;
+    if (!r || !r->valid || !r->n_ops) return;
+    glr_flush();
+    upload_dirty();
+    int w = frame.w * S, h = frame.h * S;
+    if (itp_w != w || itp_h != h || itp_samples != samples) {
+        make_target(&itp_tex, &itp_fbo, w, h, GL_LINEAR);
+        if (samples > 1) make_ms_target(&itp_rb, &itp_ms_fbo, w, h, samples);
+        itp_w = w; itp_h = h; itp_samples = samples;
+    }
+    int ox = frame.x * S, oy = frame.y * S;
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, samples > 1 ? itp_ms_fbo : itp_fbo);
+    GL(Viewport)(-ox, -oy, 1024 * S, 512 * S);
+    GL(UseProgram)(draw_prog);
+    GL(Uniform2f)(u_draw_size, 1024.0f * S, 512.0f * S);
+    GL(BindVertexArray)(vao);
+    GL(BindBuffer)(GL_ARRAY_BUFFER, vbo);
+    GL(Enable)(GL_SCISSOR_TEST);
+    static GV *tmp;
+    static int tmp_cap;
+    if (tmp_cap < r->n_v) { tmp_cap = r->n_v; tmp = realloc(tmp, sizeof(GV) * (size_t)tmp_cap); }
+    float back = 1.0f - a;
+    for (int i = 0; i < r->n_v; i++) {
+        tmp[i] = r->v[i];
+        float dx = r->d[2 * i], dy = r->d[2 * i + 1];
+        if (dx != 0.0f || dy != 0.0f) {   /* whole hi-res pixels, as when drawn (no seams) */
+            float bx = floorf(tmp[i].x), by = floorf(tmp[i].y);
+            tmp[i].x = floorf(bx + dx * back + 0.5f) + (tmp[i].x - bx);
+            tmp[i].y = floorf(by + dy * back + 0.5f) + (tmp[i].y - by);
+        }
+    }
+    GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)r->n_v * sizeof(GV), tmp, GL_STREAM_DRAW);
+    for (int k = 0; k < r->n_ops; k++) {
+        const RecOp *o = &r->ops[k];
+        GL(Scissor)(o->st.x0 * S - ox, o->st.y0 * S - oy, (o->st.x1 - o->st.x0 + 1) * S, (o->st.y1 - o->st.y0 + 1) * S);
+        if (o->fill) {
+            uint16_t c = o->color;
+            GL(ClearColor)((float)((c & 31) << 3) / 255.0f, (float)(((c >> 5) & 31) << 3) / 255.0f, (float)(((c >> 10) & 31) << 3) / 255.0f, 1);
+            GL(Clear)(GL_COLOR_BUFFER_BIT);
+            continue;
+        }
+        if (o->st.split) {
+            GL(Uniform1i)(u_draw_pass, 1);
+            set_blend(0);
+            GL(DrawArrays)(GL_TRIANGLES, o->first, o->count);
+            GL(Uniform1i)(u_draw_pass, 2);
+        } else GL(Uniform1i)(u_draw_pass, 0);
+        set_blend(o->st.blend);
+        GL(DrawArrays)(GL_TRIANGLES, o->first, o->count);
+    }
+    GL(Disable)(GL_SCISSOR_TEST);
+    set_blend(0);
+    if (samples > 1) {
+        GL(BindFramebuffer)(GL_READ_FRAMEBUFFER, itp_ms_fbo);
+        GL(BindFramebuffer)(GL_DRAW_FRAMEBUFFER, itp_fbo);
+        GL(BlitFramebuffer)(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
+    show_itp = 1;
+}
 
 /* With MSAA: average the samples of the shown part into hi_tex. */
 static void resolve(void) {
@@ -675,6 +803,10 @@ static void draw_frame(int x, int y, int w, int h, int tw, int th, int linear, i
     float fx0 = (float)frame.ox / frame.pw, fx1 = (float)(frame.ox + frame.w) / frame.pw;
     float fy0 = (float)frame.oy / frame.ph, fy1 = (float)(frame.oy + frame.h) / frame.ph;
     float W = (float)(1024 * S), H = (float)(512 * S);
+    if (show_itp) {
+        show(itp_tex, 0, 0, 1, 1, X0 + (X1 - X0) * fx0, Ytop + (Ybot - Ytop) * fy0, X0 + (X1 - X0) * fx1, Ytop + (Ybot - Ytop) * fy1, linear);
+        return;
+    }
     show(hi_tex, frame.x * S / W, frame.y * S / H, (frame.x + frame.w) * S / W, (frame.y + frame.h) * S / H,
          X0 + (X1 - X0) * fx0, Ytop + (Ybot - Ytop) * fy0, X0 + (X1 - X0) * fx1, Ytop + (Ybot - Ytop) * fy1, linear);
 }

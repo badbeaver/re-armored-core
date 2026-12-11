@@ -149,6 +149,15 @@ void wshud_vblank(void);
 int wshud_recent(void);
 int wshud_anchor(uint32_t pkt, int *anchor);
 void gte_precise_frame(void);
+/* Frame interpolation (interp.c): the identity of the projected vertex behind a
+ * screen-coordinate word (0: unknown), and the start of a drawing list. */
+uint32_t gte_vertex_key(uint32_t word);
+void gte_vertex_list(void);
+extern int g_interp;            /* option: smooth motion (interp.c) */
+extern int g_interp_on;         /* in effect this video frame */
+void interp_draw_area(int y);
+int interp_offset(uint32_t key, int x, int y, int limit, float *dx, float *dy);   /* 0 unknown, 1 known, 2 jumped */
+void interp_vblank(int usable, int shown_y);
 void gpu_set_scale(int scale);
 int gpu_scale(void);
 void host_toggle_fullscreen(void);

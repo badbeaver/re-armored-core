@@ -134,7 +134,7 @@ static inline uint16_t rgb15(int r, int gg, int b) {
 /* ---- triangle rasteriser ------------------------------------------------------- */
 
 /* hx, hy: position in hi-res pixels (x * S unless a sub-pixel one is known) */
-typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy; } Vtx;
+typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy, dx, dy; } Vtx;   /* dx, dy: interp.c */
 
 typedef struct {
     int shaded, textured, raw, semi, semi_mode;
@@ -430,6 +430,7 @@ static void gl_triangle(const Vtx *a, const Vtx *b, const Vtx *c, const Prim *p)
          * should meet can overlap by a sliver, which additive blending shows as a seam */
         o[i].fx = (float)vs[i]->hx; o[i].fy = (float)vs[i]->hy; o[i].u = vs[i]->u; o[i].v = vs[i]->v;
         o[i].r = vs[i]->r; o[i].g = vs[i]->g; o[i].b = vs[i]->b;
+        o[i].dx = vs[i]->dx; o[i].dy = vs[i]->dy;
     }
     GlrPrim q = gl_prim(p->textured, p->raw, p->shaded, p->semi, p->semi_mode, p->tpx, p->tpy, p->depth, p->clut_x, p->clut_y);
     glr_triangle(&o[0], &o[1], &o[2], &q);
@@ -479,11 +480,39 @@ static void polygon(void) {
         }
     }
     if (textured) { p.tpx = g.tp_x; p.tpy = g.tp_y; p.depth = g.depth; p.semi_mode = g.semi; }
-    int anchor;
+    int anchor, tint = 0;
     if (hud_anchor(&anchor))
         for (int k = 0; k < n; k++) hud_narrow(&v[k], anchor);
+    else if (g_interp_on && use_gl) {
+        /* where each vertex was in the previous picture (vertices without a known
+         * one move with the polygon's others) */
+        int known = 0, jump = 0, got[4] = {0};
+        float sx = 0, sy = 0;
+        for (int k = 0; k < n; k++) {
+            uint32_t word = cmd[1 + (shaded ? k * (2 + (textured ? 1 : 0)) : k * (1 + (textured ? 1 : 0)))];
+            got[k] = interp_offset(gte_vertex_key(word), v[k].hx - g.off_x * S, v[k].hy - g.off_y * S, 48 * S, &v[k].dx, &v[k].dy);
+            if (got[k] == 2) jump = 1;
+            if (got[k]) { known++; sx += v[k].dx; sy += v[k].dy; }
+        }
+        if (known && known < n)
+            for (int k = 0; k < n; k++) if (!got[k]) { v[k].dx = sx / known; v[k].dy = sy / known; }
+        /* a jump, or a shape that changed too much (likely vertices of another
+         * object matched): the polygon is shown where it is */
+        for (int k = 0; k < n && !jump; k++) {
+            int j = (k + 1) % n;
+            float ex = (float)(v[j].hx - v[k].hx), ey = (float)(v[j].hy - v[k].hy);
+            float px = ex + v[j].dx - v[k].dx, py = ey + v[j].dy - v[k].dy;
+            float now = sqrtf(ex * ex + ey * ey), was = sqrtf(px * px + py * py);
+            if (fabsf(now - was) > 8.0f * S + 0.5f * now) jump = 1;
+        }
+        if (jump) for (int k = 0; k < n; k++) v[k].dx = v[k].dy = 0;
+        static int dbg = -1;   /* AC_INTERP_DEBUG=1: polygons with no known vertex in magenta */
+        if (dbg < 0) dbg = getenv("AC_INTERP_DEBUG") != NULL;
+        if (dbg && !known) tint = 1;
+    }
     if (textured && !shaded && p.raw) { /* raw texture ignores colour */ }
     if (textured && !p.raw && !shaded) { for (int k = 1; k < n; k++) set_color(&v[k], cmd[0] & 0xFFFFFF); }
+    if (tint) { for (int k = 0; k < n; k++) { v[k].r = 255; v[k].g = 0; v[k].b = 255; } p.raw = 0; p.textured = 0; }
     in_tri = 1;
     triangle(v[0], v[1], v[2], &p);
     if (quad) triangle(v[1], v[2], v[3], &p);
@@ -667,7 +696,7 @@ static void exec(void) {
         g.tw_mask_x = cmd[0] & 31; g.tw_mask_y = (cmd[0] >> 5) & 31;
         g.tw_off_x = (cmd[0] >> 10) & 31; g.tw_off_y = (cmd[0] >> 15) & 31;
         break;
-    case 0xE3: g.da_x1 = cmd[0] & 1023; g.da_y1 = (cmd[0] >> 10) & 511; g_draw_area[0] = g.da_x1; g_draw_area[1] = g.da_y1; break;
+    case 0xE3: g.da_x1 = cmd[0] & 1023; g.da_y1 = (cmd[0] >> 10) & 511; g_draw_area[0] = g.da_x1; g_draw_area[1] = g.da_y1; if (use_gl) interp_draw_area(g.da_y1); break;
     case 0xE4: g.da_x2 = cmd[0] & 1023; g.da_y2 = (cmd[0] >> 10) & 511; g_draw_area[2] = g.da_x2; g_draw_area[3] = g.da_y2; break;
     case 0xE5: g.off_x = sx11(cmd[0]); g.off_y = sx11(cmd[0] >> 11); break;
     case 0xE6: g.mask_set = cmd[0] & 1; g.mask_check = (cmd[0] >> 1) & 1; break;
@@ -838,6 +867,7 @@ void gpu_vblank(void) {
         if (cx + cn > 1024) cn = 1024 - cx;
         if (g.disp_enabled) glr_frame_vram(cx, n ? rows[j0] : 0, cn, n, skip, j0, w, h);
         else glr_frame_vram(0, 0, 0, 0, 0, 0, w, h);
+        interp_vblank(S > 1 && g.disp_enabled && n > 0, n ? rows[j0] : -1);
         g_gl_frame = 1;
     }
     if (!hv || g.rgb24) {

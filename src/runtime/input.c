@@ -66,6 +66,7 @@ int g_fullscreen = 0;
 int g_ws_now = 0;
 int g_full_detail = 1;
 int g_subpixel = 1;
+int g_interp = 1;           /* smooth motion (interp.c) */
 int g_gpu_renderer = 1;      /* hi-res picture drawn by the graphics card (else by the CPU) */
 int g_antialias = 4;         /* MSAA samples (graphics card renderer), 0 = off */
 int g_double_sided = 1;
@@ -143,6 +144,10 @@ MENU_KEYS_INI
 "# sub-pixel vertex positions above 1x: steadier geometry, and tiny distant triangles\n"
 "# are no longer dropped as if they faced away\n"
 "subpixel = true\n"
+"# smooth motion (gpu renderer above 1x, in missions): the game draws a new picture every\n"
+"# 2-3 video frames; in between, 3D is shown part of the way to its next position (shows the\n"
+"# game up to one picture later)\n"
+"smooth_motion = true\n"
 "# models drawn two-sided, so thin one-sided plates don't open holes when seen from behind\n"
 "double_sided = true\n"
 "# F11 or Alt+Enter toggles\n"
@@ -214,6 +219,7 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "renderer")) g_gpu_renderer = SDL_strcasecmp(v, "software") != 0;
         else if (!strcmp(k, "antialias")) g_antialias = SDL_strcasecmp(v, "off") == 0 ? 0 : SDL_atoi(v);
         else if (!strcmp(k, "double_sided")) g_double_sided = on;
+        else if (!strcmp(k, "smooth_motion")) g_interp = on;
         else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
         return;
     }

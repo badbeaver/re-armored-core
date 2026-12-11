@@ -48,9 +48,10 @@
   and back is the right mouse button. Menus should get their own bindings (arrows and
   WASD to move, Enter/Space to confirm, Esc/Backspace to go back) while a mission's
   controls stay as they are.
-- [ ] Final project: smoother motion than the original. The PAL game shows 50 frames/s
-  but its logic moves things only every 2-3 frames (about 20 Hz); in-between frames
-  would need interpolated object and camera positions (game-specific).
+- [x] Final project: smoother motion than the original. The PAL game shows 50 frames/s
+  but draws a new picture only every 2-3 frames (about 20 Hz); with `smooth_motion` the
+  frames in between show the 3D part of the way to its next position (GPU renderer above
+  1x, missions; see the smooth motion notes).
 
 ## Findings so far (M0)
 - Disc: **SCES-00842** (Europe, PAL; English, French, German, Italian, plus files tagged `RU`).
@@ -238,6 +239,36 @@ splat calls functions (harmless, never called).
 - Emulated time is counted in CPU instructions, so enhancements that make the game draw
   more cost it time. Measured: the update count shifts by at most one in ~3000 frames,
   enough to make a scripted fight diverge but not a slowdown.
+
+## Smooth motion notes
+- interp.c, with gte.c (vertex keys) and glr.c (recording, replay). The game draws a
+  picture into one buffer while the other is shown, in two linked lists, and switches
+  every 2-3 vblanks (44 pictures per 100 vblanks in the first mission).
+- Vertex identity: rtp() keys each projected vertex by the address lwc2 loaded its VXY
+  from (recompiler: `gte_lwc2`; values if set by mtc2) and the number of times that
+  source was projected since the drawing list started; the key is stored by the screen
+  word (as the sub-pixel positions), and a word two vertices share in one list is
+  dropped. Keys stay valid for 4 lists (the polygons of a picture are drawn in the
+  list after the one that started while they were projected). Model drawers copy SXY
+  through the scratchpad, so the word is the only link from GTE to polygon.
+- Coverage in the training mission: about 55% of polygon vertices are matched to the
+  previous picture: all 3D models, walls and floor. The rest: the HUD, 2D effects
+  placed around one projected point (boost glow, flashes), and a flat panel behind the
+  far wall (`AC_INTERP_DEBUG=1` paints polygons without a match magenta; `AC_INTERP_STATS=1`
+  prints the shares). Unmatched vertices of a partly matched polygon move with its other
+  vertices; a polygon with a vertex that moved more than 48 native pixels, or whose
+  edges changed length by more than 8 px + 50%, is shown where it is.
+- A picture starts when the drawing area moves to the other buffer; glr then records
+  every batch (with each vertex's offset to the previous picture) and fill. On video
+  frame j of a shown picture (j = 0 at the switch), the shown buffer's recording is
+  drawn again into a picture of the display's size with offsets scaled by 1 - (j+1)/n,
+  n = average frames per picture (smoothed: it alternates 2 and 3); positions stay on
+  whole hi-res pixels. Textures are read from VRAM as it is then (an animated texture
+  can be one step ahead). Copies are not replayed (none in missions).
+- Cost: about 0.7 ms per in-between frame at 8x with 4x MSAA. Shows the game up to one
+  picture (2 frames) late. Game state is untouched (save card identical at 4x).
+- Headless runs default to off (`--smooth-motion 1` turns it on; `AC_SHOTS_FROM=N` makes
+  `--shots` start at frame N, for frame-by-frame dumps).
 
 ## Stray voice lines (PAL music timing)
 

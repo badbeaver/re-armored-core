@@ -66,7 +66,8 @@ opens the settings overlay at FRAME on tab 0-4 (-1: just the game picture), save
 `build/overlay.bmp` and exits.
 `--scale N` sets the internal resolution (headless runs default to 1, the original picture),
 `--renderer gpu|software` who draws it above 1x (headless GPU runs open a hidden window),
-`--antialias N` the MSAA samples (0 = off),
+`--antialias N` the MSAA samples (0 = off), `--smooth-motion 0|1` overrides `smooth_motion`
+(headless runs default to 0),
 `--skip-intros 0|1` overrides `skip_intros` (headless runs default to 0, since test scripts
 are timed for the full intro),
 `--widescreen` turns on the 16:9 hack, and `--full-detail 0` gives the original distant models.
@@ -96,6 +97,11 @@ Graphics (`[graphics]` in the ini):
   renderer, which smooths the jagged edges of 3D polygons (not the insides of textures
   or the 2D). Its cost was too small to measure here. The multisampled picture is kept
   under 512 MB, so high scales get fewer samples (8x scale: at most 4x MSAA).
+- `smooth_motion` (default on; `gpu` renderer above 1x, in missions): the game draws a new
+  picture only every 2-3 video frames (about 20 per second). On the frames in between,
+  the 3D is shown part of the way to its next position, so motion and camera turns look
+  smoother. This shows the game up to one picture (2 video frames) later. The HUD and
+  some 2D effects (flashes, boost glow) still move at the game's rate.
 - With `filter = linear`, a picture larger than the window (high scale, small window)
   is shrunk by averaging the pixels each window pixel covers, which also smooths edges
   and fine textures; `nearest` keeps hard pixels.

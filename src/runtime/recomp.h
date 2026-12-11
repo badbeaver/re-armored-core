@@ -167,6 +167,7 @@ void cop0_rfe(Cpu *c);
 uint32_t gte_mfc2(Cpu *c, int reg);
 uint32_t gte_cfc2(Cpu *c, int reg);
 void gte_mtc2(Cpu *c, int reg, uint32_t v);
+void gte_lwc2(Cpu *c, int reg, uint32_t addr);
 void gte_ctc2(Cpu *c, int reg, uint32_t v);
 void gte_cmd(Cpu *c, uint32_t op);
 

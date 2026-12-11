@@ -12,7 +12,7 @@ struct SDL_Window;
 
 /* A polygon vertex: position in hi-res pixels (sub-pixel), texture coordinate,
  * colour 0-255. */
-typedef struct { float fx, fy; int u, v, r, g, b; } GlrVtx;
+typedef struct { float fx, fy; int u, v, r, g, b; float dx, dy; } GlrVtx;   /* dx, dy: see glr_record */
 
 typedef struct {
     int textured, raw, shaded, semi, semi_mode;
@@ -37,6 +37,14 @@ void glr_fill(int x, int y, int w, int h, uint16_t c);
 void glr_upload(int x, int y, int w, int h);
 void glr_copy(int sx, int sy, int dx, int dy, int w, int h);
 void glr_flush(void);
+
+/* Frame interpolation (interp.c): record what is drawn into the buffer whose top
+ * row is y (-1: stop); a polygon vertex's dx, dy is where it was in the previous
+ * frame, relative to now (hi-res pixels). glr_interp(a) then shows the recorded
+ * frame of the shown buffer with vertices moved (1 - a) of the way back (a >= 1
+ * or nothing recorded: the picture itself). */
+void glr_record(int y);
+void glr_interp(float a);
 
 void glr_frame_vram(int x, int y, int w, int h, int ox, int oy, int pw, int ph);
 void glr_frame_rgba(const uint32_t *rgba, int w, int h);

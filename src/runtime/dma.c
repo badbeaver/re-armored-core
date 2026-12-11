@@ -57,6 +57,7 @@ static void run(int n) {
         return;
     }
     if (n == 2 && sync == 2) { /* GPU linked list */
+        gte_vertex_list();
         for (int guard = 0; guard < 0x40000; guard++) {
             uint32_t hdr = mem_r32(addr), len = hdr >> 24;
             g_pkt_addr = addr;

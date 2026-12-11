@@ -9,7 +9,7 @@
 #include <string.h>
 
 extern "C" {
-extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer, g_antialias, g_skip_intros;
+extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer, g_antialias, g_skip_intros, g_interp;
 void host_reshow(void);
 void gpu_set_scale(int scale);
 int gpu_scale(void);
@@ -168,6 +168,9 @@ static void tab_graphics(void) {
              "The original swaps distant objects (such as enemy ACs)\nfor cut-down models; this keeps the detailed ones.");
     checkbox("Sub-pixel precision", "graphics", "subpixel", true,
              "Above 1x, polygons use the exact positions the game\ncomputed instead of whole pixels: less wobble, and\nfar-away models no longer lose tiny triangles.");
+    if (g_gpu_renderer)
+        checkbox("Smooth motion", "graphics", "smooth_motion", true,
+                 "The game draws a new picture every 2-3 video frames.\nIn between, the 3D is shown part of the way to where\nit moves next, so motion looks smoother (missions,\nabove 1x). The picture is up to one game frame later.");
     checkbox("Two-sided models", "graphics", "double_sided", true,
              "Draws the back of thin one-sided parts of distant\nmodels too, so far-away ACs don't show flickering\nholes as they turn.");
     bool fs = g_fullscreen != 0;

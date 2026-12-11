@@ -301,7 +301,9 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
                     (double)(shown - show0 - waited) / 1e6, (double)waited / 1e6);
         last_present_ns = shown;
     }
-    if (g_dump_path && g_shot_every && frame_count % g_shot_every == 0) {
+    static int shots_from = -1;   /* AC_SHOTS_FROM=N: --shots only from frame N on */
+    if (shots_from < 0) { const char *e = getenv("AC_SHOTS_FROM"); shots_from = e ? atoi(e) : 0; }
+    if (g_dump_path && g_shot_every && frame_count >= shots_from && frame_count % g_shot_every == 0) {
         char path[512];
         const char *dot = strrchr(g_dump_path, '.');
         int stem = dot ? (int)(dot - g_dump_path) : (int)strlen(g_dump_path);
