@@ -196,47 +196,81 @@ typedef struct {
 
 static void hi_rows(const HiJob *j, int first, int step);
 
-/* Worker pool for large hi-res triangles: rows are interleaved between the
- * calling thread and the workers, and the call returns when all are done, so
- * drawing order (and the result) is the same as single-threaded. Workers spin
- * briefly between jobs, then sleep. */
+/* Worker pool for large hi-res triangles. A triangle's rows are cut into chunks
+ * that the calling thread and any awake workers claim one at a time; the call
+ * returns when every chunk is drawn. Chunks are disjoint rows, so the result is
+ * the same as one thread. The calling thread never waits for a sleeping worker:
+ * one that wakes late finds nothing left to claim.
+ * claim = (job generation << 16) | next chunk; a claim only succeeds for the
+ * job it was read for, so a late worker cannot touch the next job's rows. */
+#define CHUNK_ROWS 4
 static int n_workers;
-static SDL_AtomicInt job_gen, job_left, sleeping[16];
+static SDL_AtomicInt job_gen, claim, chunks_done, sleeping[16];
 static SDL_Semaphore *wake[16];
-static const HiJob *cur_job;
+static HiJob cur_job;
+static int cur_chunks;
+
+/* Draw chunks of the current job until none are left; returns how many this thread drew. */
+static int hi_claim_rows(int gen) {
+    int done = 0;
+    for (;;) {
+        int v = SDL_GetAtomicInt(&claim);
+        if ((v >> 16) != (gen & 0x7FFF)) break;
+        int c = v & 0xFFFF;
+        if (c >= cur_chunks) break;
+        if (!SDL_CompareAndSwapAtomicInt(&claim, v, v + 1)) continue;
+        int y0 = c * CHUNK_ROWS;
+        for (int r = 0; r < CHUNK_ROWS; r++) {
+            int y = y0 + r;
+            if (cur_job.miny + y > cur_job.maxy) break;
+            hi_rows(&cur_job, y, 1 << 30);  /* one row */
+        }
+        SDL_AddAtomicInt(&chunks_done, 1);
+        done++;
+    }
+    return done;
+}
 
 static int SDLCALL hi_worker(void *arg) {
     int id = (int)(intptr_t)arg, seen = 0;
     for (;;) {
         int spins = 0;
         while (SDL_GetAtomicInt(&job_gen) == seen) {
-            if (++spins < 20000) { SDL_CPUPauseInstruction(); continue; }
+            if (++spins < 50000) { SDL_CPUPauseInstruction(); continue; }
             SDL_SetAtomicInt(&sleeping[id], 1);
             if (SDL_GetAtomicInt(&job_gen) == seen) SDL_WaitSemaphore(wake[id]);
             SDL_SetAtomicInt(&sleeping[id], 0);
             spins = 0;
         }
         seen = SDL_GetAtomicInt(&job_gen);
-        hi_rows(cur_job, id + 1, n_workers + 1);
-        SDL_AddAtomicInt(&job_left, -1);
+        hi_claim_rows(seen);
     }
     return 0;
 }
 
 static void hi_parallel(const HiJob *j) {
-    cur_job = j;
-    SDL_SetAtomicInt(&job_left, n_workers);
-    SDL_AddAtomicInt(&job_gen, 1);
+    int gen = (SDL_GetAtomicInt(&job_gen) + 1) & 0x7FFF;
+    cur_job = *j;
+    cur_chunks = (j->maxy - j->miny + 1 + CHUNK_ROWS - 1) / CHUNK_ROWS;
+    SDL_SetAtomicInt(&chunks_done, 0);
+    SDL_SetAtomicInt(&claim, gen << 16);
+    SDL_SetAtomicInt(&job_gen, gen);
     for (int i = 0; i < n_workers; i++)
         if (SDL_GetAtomicInt(&sleeping[i])) SDL_SignalSemaphore(wake[i]);
-    hi_rows(j, 0, n_workers + 1);
-    while (SDL_GetAtomicInt(&job_left) > 0) SDL_CPUPauseInstruction();
+    hi_claim_rows(gen);
+    while (SDL_GetAtomicInt(&chunks_done) < cur_chunks) SDL_CPUPauseInstruction();
 }
 
 static void hi_start_workers(void) {
     if (n_workers) return;
-    int n = SDL_GetNumLogicalCPUCores() - 2;   /* leave the CPU thread and one more free */
-    if (n > 7) n = 7;
+    /* At most 4: more gave occasional slow frames in a window on a hybrid CPU
+     * (i5-12600K), where the thread a frame waits for can be on a slow core.
+     * The calling (game) thread runs at high priority for the same reason. */
+    int n = SDL_GetNumLogicalCPUCores() - 2;
+    if (n > 4) n = 4;
+    if (getenv("AC_WORKERS")) n = atoi(getenv("AC_WORKERS"));   /* test aid */
+    if (n > 16) n = 16;
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
     for (int i = 0; i < n; i++) {
         wake[i] = SDL_CreateSemaphore(0);
         if (!SDL_CreateThread(hi_worker, "gpu-hires", (void *)(intptr_t)i)) break;

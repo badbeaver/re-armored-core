@@ -19,7 +19,11 @@ void overlay_select_tab(int tab);
 static void overlay_shot(void);
 static uint32_t *frame_rgba;
 static size_t frame_cap;
+static int frame_ws;           /* the frame on screen was drawn widescreen */
 static uint64_t host_paced_ns;  /* time spent waiting for the video rate */
+static uint64_t host_show_ns;   /* time spent uploading and presenting frames */
+static uint64_t gap_max_ns, last_present_ns;
+static int perf_on(void) { static int on = -1; if (on < 0) on = getenv("AC_PERF") != NULL; return on; }
 static int last_w = 320, last_h = 240;
 
 int g_headless;
@@ -154,7 +158,7 @@ void host_toggle_fullscreen(void) {
 static SDL_FRect picture_rect(void) {
     int ow = 0, oh = 0;
     SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
-    float ar = g_widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+    float ar = frame_ws ? 16.0f / 9.0f : 4.0f / 3.0f;
     float pw = (float)ow, ph = pw / ar;
     if (ph > (float)oh) { ph = (float)oh; pw = ph * ar; }
     SDL_FRect r = {((float)ow - pw) / 2, ((float)oh - ph) / 2, pw, ph};
@@ -206,21 +210,21 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
     }
     last_w = w; last_h = h;
     spu_catch_up();
+    frame_ws = g_ws_now;
     aim_vblank();
+    g_ws_now = g_widescreen && aim_active();
     for (int i = 0; i < n_aims; i++)
         if (frame_count >= aims[i].frame && frame_count < aims[i].frame + aims[i].n) aim_mouse(aims[i].dx, aims[i].dy);
     frame_count++;
     {   /* AC_PERF=1: report the emulation time per 100 frames (excluding frame pacing) */
-        static int perf = -1;
-        static uint64_t t0, paced;
-        if (perf < 0) perf = getenv("AC_PERF") != NULL;
-        if (perf && frame_count % 100 == 0) {
+        static uint64_t t0;
+        if (perf_on() && frame_count % 100 == 0) {
             uint64_t t = SDL_GetTicksNS();
-            if (t0) fprintf(stderr, "[perf] frames %d-%d: %.2f ms/frame (%dx%d)\n", frame_count - 100, frame_count,
-                            (double)(t - t0 - host_paced_ns) / 1e8, w, h);
-            t0 = t; host_paced_ns = 0;
+            if (t0) fprintf(stderr, "[perf] frames %d-%d: %.2f ms/frame busy (%.2f presenting), %.2f ms apart, worst %.1f (%dx%d)\n",
+                            frame_count - 100, frame_count, (double)(t - t0 - host_paced_ns) / 1e8, (double)host_show_ns / 1e8,
+                            (double)(t - t0) / 1e8, (double)gap_max_ns / 1e6, w, h);
+            t0 = t; host_paced_ns = host_show_ns = gap_max_ns = 0;
         }
-        (void)paced;
     }
     if (g_trace_from && frame_count == g_trace_from) g_trace = 1;
     if (!g_headless) overlay_shot();
@@ -229,24 +233,38 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
     do_ramdumps(frame_count);
     diag_frame(frame_rgba, w * h, frame_count, quiet_from);
     if (!g_headless) {
+        uint64_t show0 = SDL_GetTicksNS();
         ensure_window(w, h);
         SDL_UpdateTexture(tex, NULL, frame_rgba, w * 4);
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
         SDL_FRect dst = picture_rect();
         SDL_RenderTexture(ren, tex, NULL, &dst);
-        SDL_RenderPresent(ren);
-        /* Pace to the PAL video rate unless fast-forwarding (Tab held or --turbo). */
+        /* Pace to the PAL video rate unless fast-forwarding (Tab held or --turbo):
+         * the frame is ready, so wait for its slot and then show it. Showing
+         * first and waiting after would make each frame late by however long
+         * the next one takes to emulate, which varies a lot in this game. */
+        uint64_t drawn = SDL_GetTicksNS(), waited = 0;
         static uint64_t next_ns;
         const bool *k = SDL_GetKeyboardState(NULL);
         if (!g_turbo && !k[SDL_SCANCODE_TAB]) {
-            uint64_t now = SDL_GetTicksNS(), period = 1000000000ull / 50;
-            if (next_ns == 0 || now > next_ns + period * 4) next_ns = now;
-            next_ns += period;
-            if (next_ns > now) { SDL_DelayPrecise(next_ns - now); host_paced_ns += next_ns - now; }
+            uint64_t period = 1000000000ull / 50;
+            if (next_ns == 0 || drawn > next_ns + period * 4) next_ns = drawn;  /* fell far behind: restart */
+            else next_ns += period;
+            if (next_ns > drawn) { SDL_DelayPrecise(next_ns - drawn); waited = SDL_GetTicksNS() - drawn; }
         } else {
             next_ns = 0;
         }
+        SDL_RenderPresent(ren);
+        uint64_t shown = SDL_GetTicksNS();
+        host_paced_ns += waited;
+        host_show_ns += shown - show0 - waited;
+        if (last_present_ns && shown - last_present_ns > gap_max_ns) gap_max_ns = shown - last_present_ns;
+        if (perf_on() && last_present_ns && shown - last_present_ns > 25000000ull)
+            fprintf(stderr, "[perf] frame %d shown %.1f ms after the last: emulation %.1f, drawing %.1f, waited %.1f\n",
+                    frame_count, (double)(shown - last_present_ns) / 1e6, (double)(show0 - last_present_ns) / 1e6,
+                    (double)(shown - show0 - waited) / 1e6, (double)waited / 1e6);
+        last_present_ns = shown;
     }
     if (g_dump_path && g_shot_every && frame_count % g_shot_every == 0) {
         char path[512];

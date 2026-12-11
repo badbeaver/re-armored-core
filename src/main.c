@@ -78,6 +78,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--widescreen")) cli_widescreen = 1;
     }
 
+    /* gamepads keep working while the window is in the background (with
+     * pause_unfocused = false; otherwise the game is paused anyway) */
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     if (!SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO | SDL_INIT_AUDIO) | SDL_INIT_GAMEPAD)) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
         return 1;

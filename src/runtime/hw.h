@@ -125,6 +125,7 @@ void input_gamepad_removed(uint32_t id);
 extern int g_pause_unfocused;
 extern int g_hide_logo_shadow;
 extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen;
+extern int g_ws_now;          /* widescreen in effect for the frame being drawn */
 void gpu_set_scale(int scale);
 int gpu_scale(void);
 void host_toggle_fullscreen(void);

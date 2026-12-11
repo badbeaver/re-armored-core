@@ -139,7 +139,7 @@ static void tab_graphics(void) {
     const char *filters[] = {"Smooth (linear)", "Sharp (nearest)"};
     if (ImGui::Combo("Scaling filter", &filter, filters, 2)) set_and_reload("graphics", "filter", filter ? "nearest" : "linear");
     checkbox("Widescreen (16:9 hack)", "graphics", "widescreen", false,
-             "3D is drawn narrower and the picture is shown 16:9.\nThe HUD and 2D menus are stretched, and objects at the\nedges can appear late (the game culls for 4:3).");
+             "In missions the 3D is drawn narrower and the picture is\nshown 16:9; menus and the garage stay 4:3. The HUD is\nstretched, and objects at the edges can appear late\n(the game culls for 4:3).");
     bool fs = g_fullscreen != 0;
     if (ImGui::Checkbox("Fullscreen (F11, Alt+Enter)", &fs)) {
         host_toggle_fullscreen();

@@ -52,6 +52,7 @@ int g_render_scale = 3;      /* internal resolution (1 = original 320x256) */
 int g_linear_filter = 1;     /* smooth scaling to the window */
 int g_widescreen = 0;        /* 16:9 hack (GTE projection narrowed) */
 int g_fullscreen = 0;
+int g_ws_now = 0;
 
 static const char *DEFAULT_INI =
 "# armored-core-recomp controls. Delete this file to get the defaults back.\n"
@@ -98,7 +99,8 @@ static const char *DEFAULT_INI =
 "resolution_scale = 3\n"
 "# scaling to the window: linear (smooth) or nearest (sharp pixels)\n"
 "filter = linear\n"
-"# 16:9 hack: 3D is drawn narrower and the picture shown wider; 2D menus and HUD stretch\n"
+"# 16:9 hack in missions: 3D is drawn narrower and the picture shown wider (the HUD stretches);\n"
+"# menus and the garage stay 4:3\n"
 "widescreen = false\n"
 "# F11 or Alt+Enter toggles\n"
 "fullscreen = false\n"
