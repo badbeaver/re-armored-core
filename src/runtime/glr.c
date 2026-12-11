@@ -1,0 +1,635 @@
+/* OpenGL renderer (M7): draws the hi-res copy of VRAM on the graphics card and
+ * presents frames (also the software renderer's) and the settings overlay.
+ *
+ * gpu.c keeps the native 1024x512 VRAM authoritative and drawn by the CPU at 1x;
+ * this module mirrors every drawing operation into an S-times larger RGBA8
+ * render target (`hi`), the GPU equivalent of the CPU hi-res path:
+ *   - textures, palettes and uploads are read from native VRAM, kept in an R16UI
+ *     texture (`nat`) that is updated from the CPU copy in 16x16 blocks, only
+ *     when a primitive is about to read a block that changed;
+ *   - polygons use their exact (sub-pixel) positions; sprites, lines and
+ *     uploads become S x S blocks; fills are scissored clears; copies copy hi-res
+ *     pixels, so pictures the game moves around keep their resolution;
+ *   - colours are the PS1's 5 bits per channel (as the CPU path), semi-
+ *     transparency uses GL blending; textured semi-transparent primitives are
+ *     drawn in two passes (opaque texels, then blended ones).
+ * Hi-res row y is VRAM row y / S; texture row 0 is the top of the picture. */
+#include "hw.h"
+#include "glr.h"
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_opengl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---- function loading ------------------------------------------------------------ */
+
+#define GLFUNCS(X) \
+    X(void, Viewport, (GLint, GLint, GLsizei, GLsizei)) \
+    X(void, ClearColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
+    X(void, Clear, (GLbitfield)) \
+    X(void, Enable, (GLenum)) \
+    X(void, Disable, (GLenum)) \
+    X(void, Scissor, (GLint, GLint, GLsizei, GLsizei)) \
+    X(void, BlendFunc, (GLenum, GLenum)) \
+    X(void, BlendEquation, (GLenum)) \
+    X(void, BlendColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
+    X(void, GenTextures, (GLsizei, GLuint *)) \
+    X(void, DeleteTextures, (GLsizei, const GLuint *)) \
+    X(void, BindTexture, (GLenum, GLuint)) \
+    X(void, ActiveTexture, (GLenum)) \
+    X(void, TexImage2D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) \
+    X(void, TexSubImage2D, (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) \
+    X(void, TexParameteri, (GLenum, GLenum, GLint)) \
+    X(void, PixelStorei, (GLenum, GLint)) \
+    X(void, ReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
+    X(void, GenFramebuffers, (GLsizei, GLuint *)) \
+    X(void, DeleteFramebuffers, (GLsizei, const GLuint *)) \
+    X(void, BindFramebuffer, (GLenum, GLuint)) \
+    X(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
+    X(GLenum, CheckFramebufferStatus, (GLenum)) \
+    X(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) \
+    X(void, GenVertexArrays, (GLsizei, GLuint *)) \
+    X(void, BindVertexArray, (GLuint)) \
+    X(void, GenBuffers, (GLsizei, GLuint *)) \
+    X(void, BindBuffer, (GLenum, GLuint)) \
+    X(void, BufferData, (GLenum, GLsizeiptr, const void *, GLenum)) \
+    X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
+    X(void, VertexAttribIPointer, (GLuint, GLint, GLenum, GLsizei, const void *)) \
+    X(void, EnableVertexAttribArray, (GLuint)) \
+    X(GLuint, CreateShader, (GLenum)) \
+    X(void, ShaderSource, (GLuint, GLsizei, const GLchar *const *, const GLint *)) \
+    X(void, CompileShader, (GLuint)) \
+    X(void, GetShaderiv, (GLuint, GLenum, GLint *)) \
+    X(void, GetShaderInfoLog, (GLuint, GLsizei, GLsizei *, GLchar *)) \
+    X(GLuint, CreateProgram, (void)) \
+    X(void, AttachShader, (GLuint, GLuint)) \
+    X(void, BindAttribLocation, (GLuint, GLuint, const GLchar *)) \
+    X(void, LinkProgram, (GLuint)) \
+    X(void, GetProgramiv, (GLuint, GLenum, GLint *)) \
+    X(void, GetProgramInfoLog, (GLuint, GLsizei, GLsizei *, GLchar *)) \
+    X(void, UseProgram, (GLuint)) \
+    X(GLint, GetUniformLocation, (GLuint, const GLchar *)) \
+    X(void, Uniform1i, (GLint, GLint)) \
+    X(void, Uniform2f, (GLint, GLfloat, GLfloat)) \
+    X(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat)) \
+    X(void, DrawArrays, (GLenum, GLint, GLsizei)) \
+    X(GLenum, GetError, (void)) \
+    X(const GLubyte *, GetString, (GLenum)) \
+    X(void, GetIntegerv, (GLenum, GLint *))
+
+#define DECL(ret, name, args) typedef ret (APIENTRY *PFN_##name) args; static PFN_##name gl##name##_;
+GLFUNCS(DECL)
+#undef DECL
+#define GL(name) gl##name##_
+
+static int load_functions(void) {
+#define LOAD(ret, name, args) \
+    if (!(gl##name##_ = (PFN_##name)SDL_GL_GetProcAddress("gl" #name))) { fprintf(stderr, "[gl] missing gl" #name "\n"); return 0; }
+    GLFUNCS(LOAD)
+#undef LOAD
+    return 1;
+}
+
+/* ---- state -------------------------------------------------------------------------- */
+
+static SDL_GLContext ctx;
+static int ready;               /* context and objects made */
+static int S;                   /* scale of the hi-res target (0: none) */
+static GLuint nat_tex;          /* native VRAM, R16UI 1024x512 */
+static GLuint hi_tex, hi_fbo;   /* hi-res VRAM, RGBA8 1024S x 512S */
+static GLuint tmp_tex, tmp_fbo; /* scratch for overlapping copies */
+static int tmp_w, tmp_h;
+static GLuint shot_tex, shot_fbo; /* picture for read-back (tests, screenshots) */
+static int shot_w, shot_h;
+static GLuint cpu_tex;          /* software renderer's frames */
+static int cpu_w, cpu_h;
+static GLuint draw_prog, show_prog, vao, vbo;
+static GLint u_draw_size, u_draw_pass, u_show_rect, u_show_src;
+
+/* native VRAM blocks changed by the CPU since they were last uploaded */
+#define BLK 16
+static uint8_t dirty[512 / BLK][1024 / BLK];
+static int any_dirty;
+
+/* ---- shaders ------------------------------------------------------------------------- */
+
+/* Vertex: position in hi-res pixels, colour 0-255, texture coordinate, and
+ * per-primitive words: tex = page x/64 | page y/256 << 4 | depth << 5;
+ * clut = x/16 | y << 6; win = texture window mask/offset (5 bits each);
+ * flags (see F_ below) | sprite base u << 16 | base v << 24. */
+typedef struct {
+    float x, y, u, v;
+    uint8_t r, g, b, a;
+    uint32_t tex, clut, win, flags;
+} GV;
+
+enum { F_TEXTURED = 1, F_RAW = 2, F_SPRITE = 4, F_FLIPX = 8, F_FLIPY = 16, F_DIRECT = 32, F_SHADED = 64 };
+
+static const char *DRAW_VS =
+    "#version 330 core\n"
+    "layout(location=0) in vec2 a_pos; layout(location=1) in vec2 a_uv; layout(location=2) in vec4 a_col;\n"
+    "layout(location=3) in uvec4 a_info;\n"
+    "uniform vec2 u_size;\n"
+    "noperspective out vec2 v_uv; noperspective out vec3 v_col; flat out uvec4 v_info; flat out vec3 v_flat;\n"
+    "void main() {\n"
+    "  gl_Position = vec4(a_pos / u_size * 2.0 - 1.0, 0.0, 1.0);\n"
+    "  v_uv = a_uv; v_col = a_col.rgb * 255.0; v_flat = a_col.rgb * 255.0; v_info = a_info;\n"
+    "}\n";
+
+static const char *DRAW_FS =
+    "#version 330 core\n"
+    "uniform usampler2D u_vram;\n"
+    "uniform int u_pass;   /* 0 all texels, 1 opaque texels only, 2 semi-transparent texels only */\n"
+    "noperspective in vec2 v_uv; noperspective in vec3 v_col; flat in uvec4 v_info; flat in vec3 v_flat;\n"
+    "out vec4 o_col;\n"
+    "uint px(int x, int y) { return texelFetch(u_vram, ivec2(x & 1023, y & 511), 0).r; }\n"
+    "vec4 out5(uvec3 c) { return vec4(vec3(c << 3u) / 255.0, 1.0); }\n"
+    "void main() {\n"
+    "  uint flags = v_info.w;\n"
+    "  if ((flags & 32u) != 0u) {          /* upload: native pixels as they are */\n"
+    "    uint t = px(int(floor(v_uv.x)), int(floor(v_uv.y)));\n"
+    "    o_col = out5(uvec3(t & 31u, (t >> 5) & 31u, (t >> 10) & 31u)); return;\n"
+    "  }\n"
+    "  if ((flags & 1u) == 0u) {           /* untextured */\n"
+    "    uvec3 c = (flags & 64u) != 0u ? uvec3(floor(v_col + 1e-3)) : uvec3(v_flat + 0.5);\n"
+    "    o_col = out5(c >> 3u); return;\n"
+    "  }\n"
+    "  int u, v;\n"
+    "  if ((flags & 4u) != 0u) {           /* sprite: base +- whole native pixels */\n"
+    "    int bu = int((flags >> 16) & 255u), bv = int(flags >> 24);\n"
+    "    int ou = int(floor(v_uv.x)), ov = int(floor(v_uv.y));\n"
+    "    u = (flags & 8u) != 0u ? bu - ou : bu + ou;\n"
+    "    v = (flags & 16u) != 0u ? bv - ov : bv + ov;\n"
+    "  } else {\n"
+    "    u = int(floor(v_uv.x + 1e-3)); v = int(floor(v_uv.y + 1e-3));\n"
+    "  }\n"
+    "  uint win = v_info.z;\n"
+    "  int mx = int(win & 31u), my = int((win >> 5) & 31u), ox = int((win >> 10) & 31u), oy = int((win >> 15) & 31u);\n"
+    "  u = (u & ~(mx * 8)) | ((ox & mx) * 8); v = (v & ~(my * 8)) | ((oy & my) * 8);\n"
+    "  u &= 255; v &= 255;\n"
+    "  uint tex = v_info.x;\n"
+    "  int tpx = int(tex & 15u) * 64, tpy = int((tex >> 4) & 1u) * 256, depth = int((tex >> 5) & 3u);\n"
+    "  int cx = int(v_info.y & 63u) * 16, cy = int((v_info.y >> 6) & 511u);\n"
+    "  uint t;\n"
+    "  if (depth == 0) { uint w = px(tpx + (u >> 2), tpy + v); t = px(cx + int((w >> uint((u & 3) * 4)) & 15u), cy); }\n"
+    "  else if (depth == 1) { uint w = px(tpx + (u >> 1), tpy + v); t = px(cx + int((w >> uint((u & 1) * 8)) & 255u), cy); }\n"
+    "  else t = px(tpx + u, tpy + v);\n"
+    "  if (t == 0u) discard;\n"
+    "  bool stp = (t & 0x8000u) != 0u;\n"
+    "  if (u_pass == 1 && stp) discard;\n"
+    "  if (u_pass == 2 && !stp) discard;\n"
+    "  uvec3 c = uvec3(t & 31u, (t >> 5) & 31u, (t >> 10) & 31u);\n"
+    "  if ((flags & 2u) == 0u) {           /* modulated by the vertex colour */\n"
+    "    uvec3 m = (flags & 64u) != 0u ? uvec3(floor(v_col + 1e-3)) : uvec3(v_flat + 0.5);\n"
+    "    c = min((c * m) >> 7u, uvec3(31u));\n"
+    "  }\n"
+    "  o_col = out5(c);\n"
+    "}\n";
+
+static const char *SHOW_VS =
+    "#version 330 core\n"
+    "uniform vec4 u_rect;  /* destination: x0, y0, x1, y1 in clip space */\n"
+    "uniform vec4 u_src;   /* source: u0, v0, u1, v1 normalised */\n"
+    "out vec2 v_uv;\n"
+    "void main() {\n"
+    "  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
+    "  gl_Position = vec4(mix(u_rect.xy, u_rect.zw, c), 0.0, 1.0);\n"
+    "  v_uv = mix(u_src.xy, u_src.zw, c);\n"
+    "}\n";
+
+static const char *SHOW_FS =
+    "#version 330 core\n"
+    "uniform sampler2D u_tex;\n"
+    "in vec2 v_uv; out vec4 o_col;\n"
+    "void main() { o_col = vec4(texture(u_tex, v_uv).rgb, 1.0); }\n";
+
+static GLuint compile(GLenum type, const char *src) {
+    GLuint s = GL(CreateShader)(type);
+    GL(ShaderSource)(s, 1, &src, NULL);
+    GL(CompileShader)(s);
+    GLint ok = 0;
+    GL(GetShaderiv)(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) { char log[2048]; GL(GetShaderInfoLog)(s, sizeof log, NULL, log); fprintf(stderr, "[gl] shader: %s\n", log); return 0; }
+    return s;
+}
+
+static GLuint program(const char *vs, const char *fs) {
+    GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
+    if (!v || !f) return 0;
+    GLuint p = GL(CreateProgram)();
+    GL(AttachShader)(p, v);
+    GL(AttachShader)(p, f);
+    GL(LinkProgram)(p);
+    GLint ok = 0;
+    GL(GetProgramiv)(p, GL_LINK_STATUS, &ok);
+    if (!ok) { char log[2048]; GL(GetProgramInfoLog)(p, sizeof log, NULL, log); fprintf(stderr, "[gl] link: %s\n", log); return 0; }
+    return p;
+}
+
+static void make_target(GLuint *tex, GLuint *fbo, int w, int h, GLenum filter) {
+    if (!*tex) GL(GenTextures)(1, tex);
+    GL(BindTexture)(GL_TEXTURE_2D, *tex);
+    GL(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    if (!*fbo) GL(GenFramebuffers)(1, fbo);
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, *fbo);
+    GL(FramebufferTexture2D)(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *tex, 0);
+    if (GL(CheckFramebufferStatus)(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "[gl] render target %dx%d incomplete\n", w, h);
+}
+
+int glr_init(SDL_Window *win) {
+    if (ready) return 1;
+    ctx = SDL_GL_CreateContext(win);
+    if (!ctx) { fprintf(stderr, "[gl] no OpenGL 3.3 context: %s\n", SDL_GetError()); return 0; }
+    SDL_GL_MakeCurrent(win, ctx);
+    SDL_GL_SetSwapInterval(0);
+    if (!load_functions()) return 0;
+    draw_prog = program(DRAW_VS, DRAW_FS);
+    show_prog = program(SHOW_VS, SHOW_FS);
+    if (!draw_prog || !show_prog) return 0;
+    u_draw_size = GL(GetUniformLocation)(draw_prog, "u_size");
+    u_draw_pass = GL(GetUniformLocation)(draw_prog, "u_pass");
+    u_show_rect = GL(GetUniformLocation)(show_prog, "u_rect");
+    u_show_src = GL(GetUniformLocation)(show_prog, "u_src");
+    GL(UseProgram)(draw_prog);
+    GL(Uniform1i)(GL(GetUniformLocation)(draw_prog, "u_vram"), 1);
+    GL(UseProgram)(show_prog);
+    GL(Uniform1i)(GL(GetUniformLocation)(show_prog, "u_tex"), 0);
+
+    GL(GenVertexArrays)(1, &vao);
+    GL(BindVertexArray)(vao);
+    GL(GenBuffers)(1, &vbo);
+    GL(BindBuffer)(GL_ARRAY_BUFFER, vbo);
+    GL(VertexAttribPointer)(0, 2, GL_FLOAT, GL_FALSE, sizeof(GV), (void *)offsetof(GV, x));
+    GL(VertexAttribPointer)(1, 2, GL_FLOAT, GL_FALSE, sizeof(GV), (void *)offsetof(GV, u));
+    GL(VertexAttribPointer)(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GV), (void *)offsetof(GV, r));
+    GL(VertexAttribIPointer)(3, 4, GL_UNSIGNED_INT, sizeof(GV), (void *)offsetof(GV, tex));
+    for (int i = 0; i < 4; i++) GL(EnableVertexAttribArray)(i);
+
+    GL(GenTextures)(1, &nat_tex);
+    GL(ActiveTexture)(GL_TEXTURE1);
+    GL(BindTexture)(GL_TEXTURE_2D, nat_tex);
+    GL(TexImage2D)(GL_TEXTURE_2D, 0, GL_R16UI, 1024, 512, 0, GL_RED_INTEGER, GL_UNSIGNED_SHORT, vram);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    GL(ActiveTexture)(GL_TEXTURE0);
+    memset(dirty, 0, sizeof dirty);
+    any_dirty = 0;
+    fprintf(stderr, "[gl] %s, %s\n", (const char *)GL(GetString)(GL_RENDERER), (const char *)GL(GetString)(GL_VERSION));
+    ready = 1;
+    return 1;
+}
+
+int glr_ready(void) { return ready; }
+
+/* ---- native VRAM upload --------------------------------------------------------------- */
+
+void glr_dirty(int x0, int y0, int x1, int y1) {
+    if (!ready) return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > 1023) x1 = 1023;
+    if (y1 > 511) y1 = 511;
+    if (x0 > x1 || y0 > y1) return;
+    for (int by = y0 / BLK; by <= y1 / BLK; by++)
+        for (int bx = x0 / BLK; bx <= x1 / BLK; bx++) dirty[by][bx] = 1;
+    any_dirty = 1;
+}
+
+static int region_dirty(int x0, int y0, int x1, int y1) {
+    if (!any_dirty) return 0;
+    for (int y = y0; y <= y1; y += BLK)
+        for (int x = x0; x <= x1; x += BLK)
+            if (dirty[(y & 511) / BLK][(x & 1023) / BLK]) return 1;
+    for (int y = y0; y <= y1; y += BLK) if (dirty[(y & 511) / BLK][(x1 & 1023) / BLK]) return 1;
+    for (int x = x0; x <= x1; x += BLK) if (dirty[(y1 & 511) / BLK][(x & 1023) / BLK]) return 1;
+    return dirty[(y1 & 511) / BLK][(x1 & 1023) / BLK];
+}
+
+/* Upload every changed block row by row (runs of dirty blocks in one call). */
+static void upload_dirty(void) {
+    if (!any_dirty) return;
+    GL(ActiveTexture)(GL_TEXTURE1);
+    GL(BindTexture)(GL_TEXTURE_2D, nat_tex);
+    GL(PixelStorei)(GL_UNPACK_ROW_LENGTH, 1024);
+    GL(PixelStorei)(GL_UNPACK_ALIGNMENT, 2);
+    for (int by = 0; by < 512 / BLK; by++)
+        for (int bx = 0; bx < 1024 / BLK; bx++) {
+            if (!dirty[by][bx]) continue;
+            int run = bx;
+            while (run < 1024 / BLK && dirty[by][run]) dirty[by][run++] = 0;
+            GL(TexSubImage2D)(GL_TEXTURE_2D, 0, bx * BLK, by * BLK, (run - bx) * BLK, BLK, GL_RED_INTEGER, GL_UNSIGNED_SHORT,
+                              &vram[by * BLK][bx * BLK]);
+            bx = run;
+        }
+    GL(PixelStorei)(GL_UNPACK_ROW_LENGTH, 0);
+    GL(ActiveTexture)(GL_TEXTURE0);
+    any_dirty = 0;
+}
+
+/* ---- batching --------------------------------------------------------------------------- */
+
+/* blend: 0 none, 1-4 PS1 semi-transparency mode 0-3; split: textured semi-
+ * transparent (drawn as opaque texels, then blended texels) */
+static struct { int blend, split, x0, y0, x1, y1; } cur, want;
+static GV *verts;
+static int n_verts, cap_verts;
+
+static void set_blend(int mode) {
+    if (mode == 0) { GL(Disable)(GL_BLEND); return; }
+    GL(Enable)(GL_BLEND);
+    switch (mode - 1) {
+    case 0: GL(BlendColor)(0, 0, 0, 0.5f); GL(BlendEquation)(GL_FUNC_ADD); GL(BlendFunc)(GL_CONSTANT_ALPHA, GL_CONSTANT_ALPHA); break;
+    case 1: GL(BlendEquation)(GL_FUNC_ADD); GL(BlendFunc)(GL_ONE, GL_ONE); break;
+    case 2: GL(BlendEquation)(GL_FUNC_REVERSE_SUBTRACT); GL(BlendFunc)(GL_ONE, GL_ONE); break;
+    default: GL(BlendColor)(0, 0, 0, 0.25f); GL(BlendEquation)(GL_FUNC_ADD); GL(BlendFunc)(GL_CONSTANT_ALPHA, GL_ONE); break;
+    }
+}
+
+static void bind_hi(void) {
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, hi_fbo);
+    GL(Viewport)(0, 0, 1024 * S, 512 * S);
+}
+
+void glr_flush(void) {
+    if (!n_verts) return;
+    bind_hi();
+    GL(UseProgram)(draw_prog);
+    GL(Uniform2f)(u_draw_size, 1024.0f * S, 512.0f * S);
+    GL(BindVertexArray)(vao);
+    GL(BindBuffer)(GL_ARRAY_BUFFER, vbo);
+    GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)n_verts * sizeof(GV), verts, GL_STREAM_DRAW);
+    GL(Enable)(GL_SCISSOR_TEST);
+    GL(Scissor)(cur.x0 * S, cur.y0 * S, (cur.x1 - cur.x0 + 1) * S, (cur.y1 - cur.y0 + 1) * S);
+    if (cur.split) {
+        GL(Uniform1i)(u_draw_pass, 1);
+        set_blend(0);
+        GL(DrawArrays)(GL_TRIANGLES, 0, n_verts);
+        GL(Uniform1i)(u_draw_pass, 2);
+        set_blend(cur.blend);
+        GL(DrawArrays)(GL_TRIANGLES, 0, n_verts);
+    } else {
+        GL(Uniform1i)(u_draw_pass, 0);
+        set_blend(cur.blend);
+        GL(DrawArrays)(GL_TRIANGLES, 0, n_verts);
+    }
+    GL(Disable)(GL_SCISSOR_TEST);
+    set_blend(0);
+    n_verts = 0;
+}
+
+/* Make room for n vertices drawn with the state in `want`. */
+static GV *reserve(int n) {
+    if (n_verts && memcmp(&cur, &want, sizeof cur)) glr_flush();
+    cur = want;
+    if (n_verts + n > cap_verts) {
+        cap_verts = (n_verts + n) * 2;
+        verts = realloc(verts, sizeof(GV) * (size_t)cap_verts);
+    }
+    GV *v = verts + n_verts;
+    n_verts += n;
+    return v;
+}
+
+/* Texture state words and the VRAM rectangle a primitive may read. */
+static void tex_words(const GlrPrim *p, uint32_t *tex, uint32_t *clut, uint32_t *win) {
+    *tex = (uint32_t)(p->tpx / 64) | ((uint32_t)(p->tpy / 256) << 4) | ((uint32_t)p->depth << 5);
+    *clut = (uint32_t)(p->clut_x / 16) | ((uint32_t)p->clut_y << 6);
+    *win = (uint32_t)p->tw_mask_x | ((uint32_t)p->tw_mask_y << 5) | ((uint32_t)p->tw_off_x << 10) | ((uint32_t)p->tw_off_y << 15);
+}
+
+/* Before a textured primitive reads VRAM the CPU changed: draw what was queued
+ * (it read the old contents), then upload. */
+static void sync_texture(const GlrPrim *p, int umin, int vmin, int umax, int vmax) {
+    if (!any_dirty) return;
+    if (p->tw_mask_x || p->tw_mask_y || umin < 0 || vmin < 0 || umax > 255 || vmax > 255) { umin = vmin = 0; umax = vmax = 255; }
+    int shift = p->depth == 0 ? 2 : p->depth == 1 ? 1 : 0;
+    int dirty_tex = region_dirty(p->tpx + (umin >> shift), p->tpy + vmin, p->tpx + (umax >> shift), p->tpy + vmax);
+    int dirty_clut = p->depth < 2 && region_dirty(p->clut_x, p->clut_y, p->clut_x + (p->depth == 0 ? 15 : 255), p->clut_y);
+    if (dirty_tex || dirty_clut) { glr_flush(); upload_dirty(); }
+}
+
+static void set_state(int semi, int semi_mode, int textured, int split_ok) {
+    want.blend = semi ? semi_mode + 1 : 0;
+    want.split = semi && textured && split_ok;
+    want.x0 = g_draw_area[0]; want.y0 = g_draw_area[1]; want.x1 = g_draw_area[2]; want.y1 = g_draw_area[3];
+}
+
+int g_draw_area[4] = {0, 0, 1023, 511};
+
+void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPrim *p) {
+    if (!S) return;
+    uint32_t tex = 0, clut = 0, win = 0;
+    uint32_t flags = (p->textured ? F_TEXTURED : 0) | (p->raw ? F_RAW : 0) | (p->shaded ? F_SHADED : 0);
+    if (p->textured) {
+        int umin = a->u, umax = a->u, vmin = a->v, vmax = a->v;
+        const GlrVtx *vs[3] = {a, b, c};
+        for (int i = 1; i < 3; i++) {
+            if (vs[i]->u < umin) umin = vs[i]->u; if (vs[i]->u > umax) umax = vs[i]->u;
+            if (vs[i]->v < vmin) vmin = vs[i]->v; if (vs[i]->v > vmax) vmax = vs[i]->v;
+        }
+        sync_texture(p, umin, vmin, umax, vmax);
+        tex_words(p, &tex, &clut, &win);
+    }
+    set_state(p->semi, p->semi_mode, p->textured, 1);
+    GV *o = reserve(3);
+    const GlrVtx *vs[3] = {a, b, c};
+    for (int i = 0; i < 3; i++) {
+        /* +0.5: the PS1 samples pixel x at x, GL at its centre x + 0.5 */
+        o[i].x = vs[i]->fx + 0.5f; o[i].y = vs[i]->fy + 0.5f;
+        o[i].u = (float)vs[i]->u; o[i].v = (float)vs[i]->v;
+        o[i].r = (uint8_t)vs[i]->r; o[i].g = (uint8_t)vs[i]->g; o[i].b = (uint8_t)vs[i]->b; o[i].a = 255;
+        o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags;
+    }
+    if (!p->shaded) for (int i = 1; i < 3; i++) { o[i].r = o[0].r; o[i].g = o[0].g; o[i].b = o[0].b; }
+}
+
+/* A quad over native pixels [x, x+w) x [y, y+h); (u0,v0)-(u1,v1) at its corners. */
+static void quad(int x, int y, int w, int h, float u0, float v0, float u1, float v1, int r, int g, int b,
+                 uint32_t tex, uint32_t clut, uint32_t win, uint32_t flags) {
+    GV *o = reserve(6);
+    float X0 = (float)(x * S), Y0 = (float)(y * S), X1 = (float)((x + w) * S), Y1 = (float)((y + h) * S);
+    GV c[4] = {{X0, Y0, u0, v0}, {X1, Y0, u1, v0}, {X0, Y1, u0, v1}, {X1, Y1, u1, v1}};
+    static const int idx[6] = {0, 1, 2, 1, 3, 2};
+    for (int i = 0; i < 6; i++) {
+        o[i] = c[idx[i]];
+        o[i].r = (uint8_t)r; o[i].g = (uint8_t)g; o[i].b = (uint8_t)b; o[i].a = 255;
+        o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags;
+    }
+}
+
+void glr_rect(int x, int y, int w, int h, int u0, int v0, int r, int g, int b, int semi, const GlrPrim *p, int flip_x, int flip_y) {
+    if (!S || w <= 0 || h <= 0) return;
+    uint32_t tex = 0, clut = 0, win = 0, flags = 0;
+    if (p->textured) {
+        int umin = flip_x ? u0 - w + 1 : u0, umax = flip_x ? u0 : u0 + w - 1;
+        int vmin = flip_y ? v0 - h + 1 : v0, vmax = flip_y ? v0 : v0 + h - 1;
+        sync_texture(p, umin, vmin, umax, vmax);
+        tex_words(p, &tex, &clut, &win);
+        flags = F_TEXTURED | F_SPRITE | (p->raw ? F_RAW : 0) | (flip_x ? F_FLIPX : 0) | (flip_y ? F_FLIPY : 0) |
+                ((uint32_t)(u0 & 255) << 16) | ((uint32_t)(v0 & 255) << 24);
+    }
+    set_state(semi, p->semi_mode, p->textured, 1);
+    quad(x, y, w, h, 0, 0, (float)w, (float)h, r, g, b, tex, clut, win, flags);
+}
+
+void glr_block(int x, int y, int r, int g, int b, int semi, int semi_mode) {
+    if (!S) return;
+    set_state(semi, semi_mode, 0, 0);
+    quad(x, y, 1, 1, 0, 0, 0, 0, r, g, b, 0, 0, 0, 0);
+}
+
+void glr_fill(int x, int y, int w, int h, uint16_t c) {
+    if (!S) return;
+    glr_flush();
+    bind_hi();
+    GL(Enable)(GL_SCISSOR_TEST);
+    GL(ClearColor)((float)((c & 31) << 3) / 255.0f, (float)(((c >> 5) & 31) << 3) / 255.0f, (float)(((c >> 10) & 31) << 3) / 255.0f, 1);
+    int x1 = x + w > 1024 ? 1024 : x + w, y1 = y + h > 512 ? 512 : y + h;
+    GL(Scissor)(x * S, y * S, (x1 - x) * S, (y1 - y) * S);
+    GL(Clear)(GL_COLOR_BUFFER_BIT);
+    GL(Disable)(GL_SCISSOR_TEST);
+}
+
+/* Native pixels [x, x+w) x [y, y+h) (already in VRAM) as S x S blocks. */
+void glr_upload(int x, int y, int w, int h) {
+    if (!S) return;
+    glr_flush();
+    upload_dirty();
+    want.blend = 0; want.split = 0; want.x0 = 0; want.y0 = 0; want.x1 = 1023; want.y1 = 511;
+    int w1 = x + w > 1024 ? 1024 - x : w, h1 = y + h > 512 ? 512 - y : h;
+    quad(x, y, w1, h1, (float)x, (float)y, (float)(x + w1), (float)(y + h1), 0, 0, 0, 0, 0, 0, F_DIRECT);
+    glr_flush();
+}
+
+void glr_copy(int sx, int sy, int dx, int dy, int w, int h) {
+    if (!S) return;
+    glr_flush();
+    if (sx + w > 1024) w = 1024 - sx;
+    if (dx + w > 1024) w = 1024 - dx;
+    if (sy + h > 512) h = 512 - sy;
+    if (dy + h > 512) h = 512 - dy;
+    if (w <= 0 || h <= 0) return;
+    if (tmp_w < w * S || tmp_h < h * S) {
+        tmp_w = tmp_w > w * S ? tmp_w : w * S; tmp_h = tmp_h > h * S ? tmp_h : h * S;
+        make_target(&tmp_tex, &tmp_fbo, tmp_w, tmp_h, GL_NEAREST);
+    }
+    GL(BindFramebuffer)(GL_READ_FRAMEBUFFER, hi_fbo);
+    GL(BindFramebuffer)(GL_DRAW_FRAMEBUFFER, tmp_fbo);
+    GL(BlitFramebuffer)(sx * S, sy * S, (sx + w) * S, (sy + h) * S, 0, 0, w * S, h * S, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    GL(BindFramebuffer)(GL_READ_FRAMEBUFFER, tmp_fbo);
+    GL(BindFramebuffer)(GL_DRAW_FRAMEBUFFER, hi_fbo);
+    GL(BlitFramebuffer)(0, 0, w * S, h * S, dx * S, dy * S, (dx + w) * S, (dy + h) * S, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
+}
+
+/* (Re)create the hi-res target at scale s and fill it with native VRAM. */
+int glr_set_scale(int s) {
+    if (!ready) return 0;
+    glr_flush();
+    if (s <= 1) { S = 0; return 1; }
+    GLint max = 0;
+    GL(GetIntegerv)(GL_MAX_TEXTURE_SIZE, &max);
+    while (s > 1 && 1024 * s > max) s--;
+    S = s;
+    make_target(&hi_tex, &hi_fbo, 1024 * S, 512 * S, GL_LINEAR);
+    any_dirty = 1;
+    memset(dirty, 1, sizeof dirty);
+    glr_upload(0, 0, 1024, 512);
+    return S;
+}
+
+int glr_scale(void) { return S; }
+
+/* ---- presenting -------------------------------------------------------------------------- */
+
+static void show(GLuint tex, float u0, float v0, float u1, float v1, float x0, float y0, float x1, float y1, int linear) {
+    GL(UseProgram)(show_prog);
+    GL(BindVertexArray)(vao);
+    GL(ActiveTexture)(GL_TEXTURE0);
+    GL(BindTexture)(GL_TEXTURE_2D, tex);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, linear ? GL_LINEAR : GL_NEAREST);
+    GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
+    GL(Uniform4f)(u_show_rect, x0, y0, x1, y1);
+    GL(Uniform4f)(u_show_src, u0, v0, u1, v1);
+    GL(DrawArrays)(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+/* What to show: the hi-res VRAM region (in native pixels: x, y, w, h) placed at
+ * (ox, oy) in a picture of pw x ph native pixels; or, from the software path, a
+ * finished RGBA picture. */
+static struct { int gl, x, y, w, h, ox, oy, pw, ph; } frame;
+
+void glr_frame_vram(int x, int y, int w, int h, int ox, int oy, int pw, int ph) {
+    glr_flush();
+    frame.gl = 1; frame.x = x; frame.y = y; frame.w = w; frame.h = h; frame.ox = ox; frame.oy = oy; frame.pw = pw; frame.ph = ph;
+}
+
+void glr_frame_rgba(const uint32_t *rgba, int w, int h) {
+    if (!cpu_tex || cpu_w != w || cpu_h != h) {
+        if (!cpu_tex) GL(GenTextures)(1, &cpu_tex);
+        GL(BindTexture)(GL_TEXTURE_2D, cpu_tex);
+        GL(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        cpu_w = w; cpu_h = h;
+    }
+    GL(BindTexture)(GL_TEXTURE_2D, cpu_tex);
+    GL(PixelStorei)(GL_UNPACK_ALIGNMENT, 4);
+    GL(TexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    frame.gl = 0; frame.pw = w; frame.ph = h;
+}
+
+/* Draw the current frame into the bound framebuffer's rectangle (x, y, w, h in
+ * pixels, y down from the top of a target th pixels tall). */
+static void draw_frame(int x, int y, int w, int h, int tw, int th, int linear, int flip) {
+    float sx = 2.0f / tw, sy = 2.0f / th;
+    float X0 = x * sx - 1, X1 = (x + w) * sx - 1;
+    float Ytop = flip ? 1 - y * sy : y * sy - 1, Ybot = flip ? 1 - (y + h) * sy : (y + h) * sy - 1;
+    if (!frame.gl) {
+        if (cpu_tex) show(cpu_tex, 0, 0, 1, 1, X0, Ytop, X1, Ybot, linear);
+        return;
+    }
+    if (!S || frame.w <= 0 || frame.h <= 0) return;
+    /* the shown part of the picture, as a fraction of it */
+    float fx0 = (float)frame.ox / frame.pw, fx1 = (float)(frame.ox + frame.w) / frame.pw;
+    float fy0 = (float)frame.oy / frame.ph, fy1 = (float)(frame.oy + frame.h) / frame.ph;
+    float W = (float)(1024 * S), H = (float)(512 * S);
+    show(hi_tex, frame.x * S / W, frame.y * S / H, (frame.x + frame.w) * S / W, (frame.y + frame.h) * S / H,
+         X0 + (X1 - X0) * fx0, Ytop + (Ybot - Ytop) * fy0, X0 + (X1 - X0) * fx1, Ytop + (Ybot - Ytop) * fy1, linear);
+}
+
+void glr_present_to_window(int ww, int wh, int px, int py, int pw, int ph, int linear) {
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
+    GL(Viewport)(0, 0, ww, wh);
+    GL(ClearColor)(0, 0, 0, 1);
+    GL(Clear)(GL_COLOR_BUFFER_BIT);
+    draw_frame(px, py, pw, ph, ww, wh, linear, 1);
+}
+
+/* The current frame at its own size (picture * S, or the software picture), read
+ * back top row first into rgba (XBGR8888); returns the size. */
+int glr_read_frame(uint32_t **rgba, size_t *cap, int *w, int *h) {
+    int W = frame.gl ? frame.pw * S : frame.pw, H = frame.gl ? frame.ph * S : frame.ph;
+    if (W <= 0 || H <= 0) return 0;
+    if (shot_w != W || shot_h != H) { make_target(&shot_tex, &shot_fbo, W, H, GL_NEAREST); shot_w = W; shot_h = H; }
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, shot_fbo);
+    GL(Viewport)(0, 0, W, H);
+    GL(ClearColor)(0, 0, 0, 1);
+    GL(Clear)(GL_COLOR_BUFFER_BIT);
+    draw_frame(0, 0, W, H, W, H, 0, 0);
+    if ((size_t)W * H > *cap) { free(*rgba); *cap = (size_t)W * H; *rgba = malloc(*cap * 4); }
+    GL(PixelStorei)(GL_PACK_ALIGNMENT, 4);
+    GL(ReadPixels)(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, *rgba);
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
+    for (uint32_t *p = *rgba, *e = p + (size_t)W * H; p < e; p++) *p |= 0xFF000000u;
+    *w = W; *h = H;
+    return 1;
+}
+
+void *glr_context(void) { return ctx; }
