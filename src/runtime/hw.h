@@ -140,6 +140,14 @@ void gte_far_object(int far); /* the model being drawn is a distant one */
 /* Exact (16.16) screen position the GTE computed for a screen-coordinate word,
  * if it projected one recently; 0 if not known. */
 int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y);
+int gpu_display_width(void);
+extern uint32_t g_pkt_addr;          /* dma.c: the GPU linked-list packet being sent */
+/* wshud.c: the cockpit HUD keeps its proportions in widescreen */
+void wshud_begin(uint32_t alloc_ptr);
+void wshud_end(void);
+void wshud_vblank(void);
+int wshud_recent(void);
+int wshud_anchor(uint32_t pkt, int *anchor);
 void gte_precise_frame(void);
 void gpu_set_scale(int scale);
 int gpu_scale(void);

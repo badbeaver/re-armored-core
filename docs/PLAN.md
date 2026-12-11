@@ -38,6 +38,9 @@
   after boot into a0 = 1. The piracy notice and the language menu stay (they come first
   and the language menu sets the text). `skip_intros = true` by default; headless runs
   default to off. Checked: tools/save_test.sh gives the same card with and without it.
+- [x] Widescreen polish: the HUD and radio messages keep their proportions (above 1x),
+  the pause screen stays 16:9; edge culling checked (none in the training arena; see
+  the widescreen notes)
 - [x] Separate menu controls for keyboard and mouse (outside missions = no AC update for
   10 frames, as for widescreen; Enter = cross+start, checked harmless through the whole
   menu/garage/save script): today menus use the pad mapping, so
@@ -182,8 +185,21 @@ splat calls functions (harmless, never called).
   (byte-identical 4x frame checked). Mission frame times: 1x 1.7 ms, 2x 3.8 ms,
   4x 6 ms, 8x 15.5 ms (16 threads).
 - Widescreen: RTPS/RTPT multiply the projected X by 3/4 before adding OFX; the host
-  shows the picture 16:9. The game culls objects for its 4:3 view, so things at the
-  edges can appear late, as with emulator widescreen hacks.
+  shows the picture 16:9. Widescreen is on while ACs are updated or the HUD was drawn
+  in the last 10 frames (so the pause screen stays 16:9).
+  Culling: polygons are clipped by their (narrowed) screen positions, so the extra
+  width is drawn; checked in the training arena by turning (walls, floor and pillars
+  reach the 16:9 edges). Ov206 8005E584's per-object test (func_80068174) checks
+  world-space boxes, not the view. Outdoor stages not yet checked.
+- Widescreen HUD (wshud.c): hooks "hud" (ov206 80050AE8, ov207 800513F8 untested) and
+  "hudmsg" (ov206 80053818, the radio box) run on entry and exit (new `exit` flag in
+  hooks.txt: the recompiler wraps the function). On exit the packets written since
+  entry (the allocator pointer at GLOBAL +8) are read back, overlapping ones grouped,
+  and each group anchored left / centre / right by its centre's third of the screen.
+  The DMA walker publishes the packet address; polygons from those packets are
+  narrowed by 3/4 around their anchor in hi-res pixels (only above 1x). The lock
+  sight is drawn through the GTE (3D), so it is already right. Engine 208 (likely
+  versus, its HUD routine runs twice) is not handled.
 - Overlay: Dear ImGui (SDL3 + SDL_Renderer backends) in `overlay.cpp`. It edits the
   ini line by line (`input_ini_set`, keeping comments; missing sections are added)
   and reloads the bindings; tested in `input_test`.

@@ -59,10 +59,12 @@ static void run(int n) {
     if (n == 2 && sync == 2) { /* GPU linked list */
         for (int guard = 0; guard < 0x40000; guard++) {
             uint32_t hdr = mem_r32(addr), len = hdr >> 24;
+            g_pkt_addr = addr;
             for (uint32_t i = 1; i <= len; i++) gpu_gp0(mem_r32(addr + 4 * i));
             if (hdr & 0x800000) break;
             addr = hdr & 0x1FFFFC;
         }
+        g_pkt_addr = 0;
         finish(n);
         return;
     }

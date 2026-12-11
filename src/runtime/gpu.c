@@ -12,6 +12,7 @@
  * With the GPU renderer (g_gpu_renderer, glr.c) the graphics card draws that copy
  * instead of hv; native VRAM is still drawn here. */
 #include <stdio.h>
+#include <math.h>
 #include "hw.h"
 #include "glr.h"
 
@@ -465,6 +466,17 @@ static void polygon(void) {
         }
     }
     if (textured) { p.tpx = g.tp_x; p.tpy = g.tp_y; p.depth = g.depth; p.semi_mode = g.semi; }
+    int anchor;
+    if (S > 1 && g_pkt_addr && wshud_anchor(g_pkt_addr, &anchor)) {
+        /* widescreen HUD: narrow by 3/4 around the element's anchor (see wshud.c).
+         * Not at 1x: its 4-pixel letters would lose a column and become unreadable. */
+        for (int k = 0; k < n; k++) {
+            float x = (float)anchor + (float)(v[k].x - g.off_x - anchor) * 0.75f + (float)g.off_x;
+            v[k].x = (int)floorf(x + 0.5f);
+            v[k].fx = x * (float)S;
+            v[k].hx = (int)floorf(v[k].fx + 0.5f);
+        }
+    }
     if (textured && !shaded && p.raw) { /* raw texture ignores colour */ }
     if (textured && !p.raw && !shaded) { for (int k = 1; k < n; k++) set_color(&v[k], cmd[0] & 0xFFFFFF); }
     in_tri = 1;
@@ -611,6 +623,7 @@ static int cmd_words(uint32_t w) {
 
 /* Debug aid: AC_GPULOG=N logs every GP0 command of video frame N to stderr and
  * saves VRAM to build/vram.bin at its end. */
+uint32_t g_pkt_addr;   /* the linked-list packet being sent (0: none) */
 static int tl_frame, tl_at = -2;
 static void exec(void) {
     uint32_t op = cmd[0] >> 24;
@@ -785,6 +798,7 @@ void gpu_vblank(void) {
     gte_precise_frame();
     if (tl_frame == tl_at) { FILE *f = fopen("build/vram.bin", "wb"); if (f) { fwrite(vram, 1, sizeof vram, f); fclose(f); } }
     tl_frame++;
+    wshud_vblank();
     g.field ^= 1;
     static const int widths[8] = {256, 320, 512, 640, 368, 384, 368, 384};
     static const int dividers[8] = {10, 8, 5, 4, 7, 7, 7, 7};
@@ -858,6 +872,7 @@ void gpu_set_scale(int scale) {
 }
 
 int gpu_scale(void) { return S; }
+int gpu_display_width(void) { static const int widths[8] = {256, 320, 512, 640, 368, 384, 368, 384}; return widths[g.hres & 7]; }
 
 int g_gl_frame;   /* this frame's picture is in the graphics card's hi-res copy */
 

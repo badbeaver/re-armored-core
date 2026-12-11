@@ -35,6 +35,8 @@ typedef struct Cpu {
  * (ids in the generated recomp_hooks.h). The hook's global is `arg` when ind is
  * FFFFFFFF, otherwise the word at `arg` plus `ind`. */
 void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind);
+/* For hooks marked "exit": called when the function returns to its caller. */
+void rc_hook_exit(Cpu *c, int id);
 
 typedef void (*RecompFunc)(Cpu *c);
 

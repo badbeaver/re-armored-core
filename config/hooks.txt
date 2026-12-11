@@ -61,3 +61,12 @@ music ov208 8004E0EC
 #      aim.c passes 1 the first time after boot; later calls (e.g. after the ending)
 #      are left alone.
 intro ov205 800A1E54
+
+# hud: draws the cockpit HUD (energy, compass, timer, radar, weapons), with entry
+#      and exit hooks: wshud.c reads the packets it wrote (from the allocator whose
+#      pointer is at GLOBAL) so widescreen can keep their proportions.
+hud ov206 80050AE8 801A65EC exit
+# hudmsg: draws the radio message box during missions (same treatment as hud)
+hudmsg ov206 80053818 801A65EC exit
+# engine 207 (not yet identified; its HUD routine matches 206's closely). Untested.
+hud ov207 800513F8 8019E014 exit

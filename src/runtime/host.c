@@ -246,7 +246,7 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
     spu_catch_up();
     frame_ws = g_ws_now;
     aim_vblank();
-    g_ws_now = g_widescreen && aim_in_mission();
+    g_ws_now = g_widescreen && (aim_in_mission() || wshud_recent());
     for (int i = 0; i < n_aims; i++)
         if (frame_count >= aims[i].frame && frame_count < aims[i].frame + aims[i].n) aim_mouse(aims[i].dx, aims[i].dy);
     frame_count++;

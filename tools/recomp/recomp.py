@@ -43,6 +43,7 @@ class Func:
     jlabels: set = field(default_factory=set)    # jump table targets inside the function
     alts: list = field(default_factory=list)     # alternate entry addresses
     hook: tuple | None = None                    # (runtime hook id, arg, ind) called on entry
+    hook_exit: bool = False                      # also call rc_hook_exit(id) when it returns
 
     @property
     def end(self) -> int:
@@ -311,9 +312,12 @@ class Gen:
 
         name = self.mod.cname(f.addr)
         hook = f"    rc_hook(c, {f.hook[0]}, {u32(f.hook[1])}, {u32(f.hook[2])});" if f.hook is not None else None
+        post = f" rc_hook_exit(c, {f.hook[0]});" if f.hook is not None and f.hook_exit else ""
         if alts:
             out = [f"static void {name}_body(Cpu *c, uint32_t entry) {{", "    uint32_t *const r = c->r;",
                    "    switch (entry) { " + " ".join(f"case {u32(a)}: goto L_{a:08X};" for a in alts) + " default: break; }"]
+        elif post:   # the body, then a wrapper that runs the hooks around it
+            out = [f"static void {name}_inner(Cpu *c) {{", "    uint32_t *const r = c->r;"]
         else:
             out = [f"void {name}(Cpu *c) {{", "    uint32_t *const r = c->r;"]
             if hook: out.append(hook)
@@ -408,7 +412,9 @@ class Gen:
         if alts:
             for a in [f.addr] + alts:
                 pre = f"rc_hook(c, {f.hook[0]}, {u32(f.hook[1])}, {u32(f.hook[2])}); " if (f.hook is not None and a == f.addr) else ""
-                out.append(f"void {self.mod.cname(a)}(Cpu *c) {{ {pre}{name}_body(c, {u32(a)}); }}")
+                out.append(f"void {self.mod.cname(a)}(Cpu *c) {{ {pre}{name}_body(c, {u32(a)});{post if a == f.addr else ''} }}")
+        elif post:
+            out.append(f"void {name}(Cpu *c) {{\n{hook}\n    {name}_inner(c);{post}\n}}")
         return "\n".join(out)
 
 
@@ -468,8 +474,9 @@ def read_entries(path: str) -> list[int]:
 
 
 def apply_hooks(path: str, mods: list) -> list[str]:
-    """Hooks file lines: NAME MODULE ADDRESS [GLOBAL]. The runtime's rc_hook()
-    is called on entry to that function. GLOBAL is passed to the hook: an
+    """Hooks file lines: NAME MODULE ADDRESS [GLOBAL] [exit]. The runtime's rc_hook()
+    is called on entry to that function (with exit, rc_hook_exit() also when it
+    returns to its caller). GLOBAL is passed to the hook: an
     address (hex), or *PTR+OFF for "the address stored at PTR, plus OFF".
     A name may appear once per module (the same routine in several overlays)."""
     names = []
@@ -479,6 +486,8 @@ def apply_hooks(path: str, mods: list) -> list[str]:
             continue
         name, mod_name, addr = line[0], line[1], int(line[2], 16)
         arg, ind = 0, 0xFFFFFFFF
+        exit_too = "exit" in line[3:]
+        line = [t for t in line if t != "exit"]
         if len(line) > 3:
             g = line[3]
             if g.startswith("*"):
@@ -493,7 +502,8 @@ def apply_hooks(path: str, mods: list) -> list[str]:
         if name not in names:
             names.append(name)
         f.hook = (names.index(name), arg, ind)
-        print(f"hook {name}: {mod_name}:{addr:08X}")
+        f.hook_exit = exit_too
+        print(f"hook {name}: {mod_name}:{addr:08X}{' (and exit)' if exit_too else ''}")
     return names
 
 
