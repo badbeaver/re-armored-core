@@ -212,7 +212,19 @@ static void rtp(Cpu *c, int n, int last) {
     }
 }
 
+static int nocull_once;
+void gte_nocull_next(void) { nocull_once = 1; }
+
+static void nclip_body(Cpu *c);
 static void nclip(Cpu *c) {
+    nclip_body(c);
+    if (nocull_once) {
+        nocull_once = 0;
+        int32_t v = (int32_t)D[24];
+        if (v < 0) D[24] = (uint32_t)(v == INT32_MIN ? INT32_MAX : -v);
+    }
+}
+static void nclip_body(Cpu *c) {
     int32_t px[3], py[3];
     if (prec_on && gte_precise_xy(D[12], &px[0], &py[0]) && gte_precise_xy(D[13], &px[1], &py[1]) &&
         gte_precise_xy(D[14], &px[2], &py[2])) {

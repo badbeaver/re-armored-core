@@ -21,6 +21,7 @@
  *     --widescreen     16:9 hack
  *     --full-detail 0|1 detailed models at any distance (default 1)
  *     --subpixel 0|1    sub-pixel vertex positions above 1x (default 1)
+ *     --double-sided 0|1 models drawn two-sided (default 1)
  *     --trace          log hardware and BIOS activity
  */
 #include <SDL3/SDL.h>
@@ -36,7 +37,7 @@ void memcard_init(const char *dir);
 void host_audio_close(void);
 
 extern int g_headless, g_frame_limit, g_trace;
-extern int g_render_scale, g_widescreen, g_full_detail, g_subpixel;
+extern int g_render_scale, g_widescreen, g_full_detail, g_subpixel, g_double_sided;
 void gpu_set_scale(int scale);
 extern const char *g_dump_path;
 extern int g_shot_every, g_turbo, g_trace_from, g_mute;
@@ -50,7 +51,7 @@ int host_add_aim(const char *spec);
 
 int main(int argc, char **argv) {
     const char *exe = NULL, *cue = NULL, *saves_dir = "saves", *config = "acrecomp.ini";
-    int smoke = 0, cli_scale = 0, cli_widescreen = -1, cli_detail = -1, cli_subpixel = -1;
+    int smoke = 0, cli_scale = 0, cli_widescreen = -1, cli_detail = -1, cli_subpixel = -1, cli_double = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--smoke")) smoke = 1;
         else if (!strcmp(argv[i], "--boot") && i + 1 < argc) exe = argv[++i];
@@ -80,6 +81,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--widescreen")) cli_widescreen = 1;
         else if (!strcmp(argv[i], "--full-detail") && i + 1 < argc) cli_detail = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--subpixel") && i + 1 < argc) cli_subpixel = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--double-sided") && i + 1 < argc) cli_double = atoi(argv[++i]);
     }
 
     /* gamepads keep working while the window is in the background (with
@@ -106,6 +108,7 @@ int main(int argc, char **argv) {
         if (cli_widescreen >= 0) g_widescreen = cli_widescreen;
         if (cli_detail >= 0) g_full_detail = cli_detail;
         if (cli_subpixel >= 0) g_subpixel = cli_subpixel;
+        if (cli_double >= 0) g_double_sided = cli_double;
         gpu_set_scale(g_render_scale);
         diag_start_watchdog();
         rc = runtime_boot(exe, cue);

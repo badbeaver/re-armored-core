@@ -190,3 +190,10 @@ splat calls functions (harmless, never called).
   mission-1 opening the exact NCLIP keeps ~1.4% of tested faces that rounding culled.
 - Remaining gaps on far ACs are parts thinner than a hi-res pixel (they fill in at 8x).
   The real fix is anti-aliasing / supersampling, best done with the GPU renderer (M7).
+- Flickering holes in far ACs: not the primitive buffer (no parts skipped) and not
+  far-path precision (forcing the near path changed nothing). Partly one-sided plates
+  seen from behind: `nocull` hooks on the 12 NCLIP helpers of the model drawers make
+  them two-sided (`double_sided`). The rest is the models' thin shapes at sub-pixel size.
+- Emulated time is counted in CPU instructions, so enhancements that make the game draw
+  more cost it time. Measured: the update count shifts by at most one in ~3000 frames,
+  enough to make a scripted fight diverge but not a slowdown.

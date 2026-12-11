@@ -24,3 +24,20 @@ lod ov207 80058BAC 14
 lod ov207 80065544 18
 lod ov208 80058360 14
 lod ov208 80065380 18
+
+# nocull: the 9-instruction helpers that run NCLIP for the model drawers (ACs, MTs,
+#      props; not terrain). With double_sided on, aim.c tells the GTE to report the
+#      next NCLIP as front-facing, so one-sided plates don't open up when seen from
+#      behind. Degenerate (zero-area) faces stay culled.
+nocull ov206 800586E8
+nocull ov206 80059784
+nocull ov206 80065424
+nocull ov206 80066708
+nocull ov207 800580D0
+nocull ov207 8005916C
+nocull ov207 800648BC
+nocull ov207 80065BA0
+nocull ov208 80057884
+nocull ov208 80058920
+nocull ov208 800646F8
+nocull ov208 800659DC

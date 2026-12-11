@@ -55,6 +55,7 @@ int g_fullscreen = 0;
 int g_ws_now = 0;
 int g_full_detail = 1;
 int g_subpixel = 1;
+int g_double_sided = 1;
 
 static const char *DEFAULT_INI =
 "# armored-core-recomp controls. Delete this file to get the defaults back.\n"
@@ -109,6 +110,8 @@ static const char *DEFAULT_INI =
 "# sub-pixel vertex positions above 1x: steadier geometry, and tiny distant triangles\n"
 "# are no longer dropped as if they faced away\n"
 "subpixel = true\n"
+"# models drawn two-sided, so thin one-sided plates don't open holes when seen from behind\n"
+"double_sided = true\n"
 "# F11 or Alt+Enter toggles\n"
 "fullscreen = false\n"
 "\n"
@@ -161,6 +164,7 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "fullscreen")) g_fullscreen = on;
         else if (!strcmp(k, "full_detail")) g_full_detail = on;
         else if (!strcmp(k, "subpixel")) g_subpixel = on;
+        else if (!strcmp(k, "double_sided")) g_double_sided = on;
         else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
         return;
     }

@@ -89,11 +89,15 @@ Graphics (`[graphics]` in the ini):
   are drawn with the same projection and would not line up with their text).
 - `full_detail` (default on): the original swaps objects that are far from the camera
   (enemy ACs, for one) for cut-down models with fewer parts; this keeps the detailed
-  models at any distance. Gameplay is unaffected (a scripted mission gives a
-  byte-identical save).
+  models at any distance.
 - `subpixel` (default on, above 1x): the GTE records the exact position behind each
   screen coordinate it computes; polygons and the game's back-face test use it, so
   geometry wobbles less and tiny distant triangles aren't culled by rounding.
+- `double_sided` (default on): models (ACs, MTs, props; not terrain) are drawn
+  two-sided, so thin one-sided plates don't open flickering holes as they turn.
+- These graphics options make the game's own code do a little more work per frame,
+  which can shift its timing by a frame now and then (as more load would on a PS1);
+  the game's update rate was measured unchanged.
 - `fullscreen`, also F11 or Alt+Enter.
 
 ## Controls
