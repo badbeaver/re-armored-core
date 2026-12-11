@@ -834,14 +834,16 @@ void gpu_set_scale(int scale) {
     if (scale < 1) scale = 1;
     if (scale > 8) scale = 8;
     int want_gl = g_gpu_renderer && glr_ready();
-    if (scale == S && want_gl == use_gl && (hv != NULL) == (scale > 1 && !want_gl)) return;
+    static int cur_aa;
+    if (scale == S && want_gl == use_gl && (hv != NULL) == (scale > 1 && !want_gl) && (!use_gl || cur_aa == g_antialias)) return;
+    cur_aa = g_antialias;
     free(hv);
     hv = NULL;
-    if (glr_ready()) glr_set_scale(0);
+    if (glr_ready()) glr_set_scale(0, 0);
     use_gl = 0;
     S = scale;
     if (want_gl && S > 1) {
-        int got = glr_set_scale(S);
+        int got = glr_set_scale(S, g_antialias);
         if (got > 1) { S = got; use_gl = 1; return; }
         S = 1;
         return;

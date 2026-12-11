@@ -24,7 +24,8 @@ extern int g_draw_area[4];   /* x1, y1, x2, y2 (inclusive, native pixels) */
 
 int glr_init(struct SDL_Window *win);
 int glr_ready(void);
-int glr_set_scale(int s);    /* 0/1 turns the hi-res target off; returns the scale used */
+int glr_set_scale(int s, int msaa);  /* s 0/1 turns the hi-res target off; returns the scale used */
+int glr_samples(void);       /* MSAA samples in use (1: none) */
 int glr_scale(void);
 void *glr_context(void);
 

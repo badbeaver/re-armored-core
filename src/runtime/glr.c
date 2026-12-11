@@ -10,6 +10,9 @@
  *   - polygons use their exact (sub-pixel) positions; sprites, lines and
  *     uploads become S x S blocks; fills are scissored clears; copies copy hi-res
  *     pixels, so pictures the game moves around keep their resolution;
+ *   - anti-aliasing: the target can be multisampled (MSAA); it is resolved into
+ *     the texture that is shown once per frame. Copies between multisampled
+ *     targets keep every sample;
  *   - colours are the PS1's 5 bits per channel (as the CPU path), semi-
  *     transparency uses GL blending; textured semi-transparent primitives are
  *     drawn in two passes (opaque texels, then blended ones).
@@ -79,7 +82,12 @@ extern uint16_t vram[512][1024];
     X(void, DrawArrays, (GLenum, GLint, GLsizei)) \
     X(GLenum, GetError, (void)) \
     X(const GLubyte *, GetString, (GLenum)) \
-    X(void, GetIntegerv, (GLenum, GLint *))
+    X(void, GetIntegerv, (GLenum, GLint *)) \
+    X(void, GenRenderbuffers, (GLsizei, GLuint *)) \
+    X(void, DeleteRenderbuffers, (GLsizei, const GLuint *)) \
+    X(void, BindRenderbuffer, (GLenum, GLuint)) \
+    X(void, RenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei)) \
+    X(void, FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint))
 
 #define DECL(ret, name, args) typedef ret (APIENTRY *PFN_##name) args; static PFN_##name gl##name##_;
 GLFUNCS(DECL)
@@ -100,15 +108,24 @@ static SDL_GLContext ctx;
 static int ready;               /* context and objects made */
 static int S;                   /* scale of the hi-res target (0: none) */
 static GLuint nat_tex;          /* native VRAM, R16UI 1024x512 */
-static GLuint hi_tex, hi_fbo;   /* hi-res VRAM, RGBA8 1024S x 512S */
-static GLuint tmp_tex, tmp_fbo; /* scratch for overlapping copies */
+static GLuint hi_tex, hi_fbo;   /* hi-res VRAM, RGBA8 1024S x 512S (drawn into without MSAA) */
+static int samples;             /* MSAA samples of the drawing target (1: none) */
+static GLuint ms_rb, ms_fbo;    /* with MSAA: the multisampled target drawn into */
+static int need_resolve;
+static GLuint tmp_tex, tmp_fbo, tmp_rb; /* scratch for overlapping copies */
 static int tmp_w, tmp_h;
 static GLuint shot_tex, shot_fbo; /* picture for read-back (tests, screenshots) */
 static int shot_w, shot_h;
 static GLuint cpu_tex;          /* software renderer's frames */
 static int cpu_w, cpu_h;
 static GLuint draw_prog, show_prog, vao, vbo;
-static GLint u_draw_size, u_draw_pass, u_show_rect, u_show_src;
+static GLint u_draw_size, u_draw_pass, u_show_rect, u_show_src, u_show_smooth;
+static GLuint draw_fbo(void) { return samples > 1 ? ms_fbo : hi_fbo; }
+
+/* What to show: the hi-res VRAM region (in native pixels: x, y, w, h) placed at
+ * (ox, oy) in a picture of pw x ph native pixels; or, from the software path, a
+ * finished RGBA picture. */
+static struct { int gl, x, y, w, h, ox, oy, pw, ph; } frame;
 
 /* native VRAM blocks changed by the CPU since they were last uploaded */
 #define BLK 16
@@ -201,11 +218,23 @@ static const char *SHOW_VS =
     "  v_uv = mix(u_src.xy, u_src.zw, c);\n"
     "}\n";
 
+/* Shown smooth (linear filter): each window pixel averages the part of the picture
+ * it covers (up to 8 x 8 bilinear taps), so a picture larger than the window is
+ * shrunk without shimmer instead of skipping pixels. */
 static const char *SHOW_FS =
     "#version 330 core\n"
-    "uniform sampler2D u_tex;\n"
+    "uniform sampler2D u_tex; uniform int u_smooth;\n"
     "in vec2 v_uv; out vec4 o_col;\n"
-    "void main() { o_col = vec4(texture(u_tex, v_uv).rgb, 1.0); }\n";
+    "void main() {\n"
+    "  if (u_smooth == 0) { o_col = vec4(texture(u_tex, v_uv).rgb, 1.0); return; }\n"
+    "  vec2 fp = vec2(abs(dFdx(v_uv.x)), abs(dFdy(v_uv.y)));\n"
+    "  ivec2 n = clamp(ivec2(ceil(fp * vec2(textureSize(u_tex, 0)) - 0.01)), ivec2(1), ivec2(8));\n"
+    "  vec3 sum = vec3(0.0);\n"
+    "  for (int j = 0; j < n.y; j++)\n"
+    "    for (int i = 0; i < n.x; i++)\n"
+    "      sum += texture(u_tex, v_uv + fp * ((vec2(i, j) + 0.5) / vec2(n) - 0.5)).rgb;\n"
+    "  o_col = vec4(sum / float(n.x * n.y), 1.0);\n"
+    "}\n";
 
 static GLuint compile(GLenum type, const char *src) {
     GLuint s = GL(CreateShader)(type);
@@ -244,6 +273,16 @@ static void make_target(GLuint *tex, GLuint *fbo, int w, int h, GLenum filter) {
     if (GL(CheckFramebufferStatus)(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "[gl] render target %dx%d incomplete\n", w, h);
 }
 
+static void make_ms_target(GLuint *rb, GLuint *fbo, int w, int h, int n) {
+    if (!*rb) GL(GenRenderbuffers)(1, rb);
+    GL(BindRenderbuffer)(GL_RENDERBUFFER, *rb);
+    GL(RenderbufferStorageMultisample)(GL_RENDERBUFFER, n, GL_RGBA8, w, h);
+    if (!*fbo) GL(GenFramebuffers)(1, fbo);
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, *fbo);
+    GL(FramebufferRenderbuffer)(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, *rb);
+    if (GL(CheckFramebufferStatus)(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "[gl] %dx MSAA target %dx%d incomplete\n", n, w, h);
+}
+
 int glr_init(SDL_Window *win) {
     if (ready) return 1;
     ctx = SDL_GL_CreateContext(win);
@@ -258,6 +297,7 @@ int glr_init(SDL_Window *win) {
     u_draw_pass = GL(GetUniformLocation)(draw_prog, "u_pass");
     u_show_rect = GL(GetUniformLocation)(show_prog, "u_rect");
     u_show_src = GL(GetUniformLocation)(show_prog, "u_src");
+    u_show_smooth = GL(GetUniformLocation)(show_prog, "u_smooth");
     GL(UseProgram)(draw_prog);
     GL(Uniform1i)(GL(GetUniformLocation)(draw_prog, "u_vram"), 1);
     GL(UseProgram)(show_prog);
@@ -354,7 +394,8 @@ static void set_blend(int mode) {
 }
 
 static void bind_hi(void) {
-    GL(BindFramebuffer)(GL_FRAMEBUFFER, hi_fbo);
+    need_resolve = 1;
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, draw_fbo());
     GL(Viewport)(0, 0, 1024 * S, 512 * S);
 }
 
@@ -519,27 +560,47 @@ void glr_copy(int sx, int sy, int dx, int dy, int w, int h) {
     if (w <= 0 || h <= 0) return;
     if (tmp_w < w * S || tmp_h < h * S) {
         tmp_w = tmp_w > w * S ? tmp_w : w * S; tmp_h = tmp_h > h * S ? tmp_h : h * S;
-        make_target(&tmp_tex, &tmp_fbo, tmp_w, tmp_h, GL_NEAREST);
+        if (samples > 1) make_ms_target(&tmp_rb, &tmp_fbo, tmp_w, tmp_h, samples);
+        else make_target(&tmp_tex, &tmp_fbo, tmp_w, tmp_h, GL_NEAREST);
     }
-    GL(BindFramebuffer)(GL_READ_FRAMEBUFFER, hi_fbo);
+    need_resolve = 1;
+    GLuint hi = draw_fbo();
+    GL(BindFramebuffer)(GL_READ_FRAMEBUFFER, hi);
     GL(BindFramebuffer)(GL_DRAW_FRAMEBUFFER, tmp_fbo);
     GL(BlitFramebuffer)(sx * S, sy * S, (sx + w) * S, (sy + h) * S, 0, 0, w * S, h * S, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     GL(BindFramebuffer)(GL_READ_FRAMEBUFFER, tmp_fbo);
-    GL(BindFramebuffer)(GL_DRAW_FRAMEBUFFER, hi_fbo);
+    GL(BindFramebuffer)(GL_DRAW_FRAMEBUFFER, hi);
     GL(BlitFramebuffer)(0, 0, w * S, h * S, dx * S, dy * S, (dx + w) * S, (dy + h) * S, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
 }
 
-/* (Re)create the hi-res target at scale s and fill it with native VRAM. */
-int glr_set_scale(int s) {
+/* (Re)create the hi-res target at scale s with n MSAA samples (0/1: none) and
+ * fill it with native VRAM. Samples are limited to what the driver offers and
+ * to 512 MB for the multisampled target. */
+int glr_set_scale(int s, int n) {
     if (!ready) return 0;
     glr_flush();
     if (s <= 1) { S = 0; return 1; }
-    GLint max = 0;
+    GLint max = 0, max_samples = 1;
     GL(GetIntegerv)(GL_MAX_TEXTURE_SIZE, &max);
+    GL(GetIntegerv)(GL_MAX_SAMPLES, &max_samples);
     while (s > 1 && 1024 * s > max) s--;
     S = s;
+    if (n > max_samples) n = max_samples;
+    while (n > 1 && (double)1024 * S * 512 * S * 4 * n > 512.0 * 1024 * 1024) n /= 2;
+    samples = n > 1 ? n : 1;
     make_target(&hi_tex, &hi_fbo, 1024 * S, 512 * S, GL_LINEAR);
+    if (samples > 1) {
+        make_ms_target(&ms_rb, &ms_fbo, 1024 * S, 512 * S, samples);
+    } else if (ms_rb) {
+        GL(DeleteRenderbuffers)(1, &ms_rb); ms_rb = 0;
+    }
+    if (tmp_rb) { GL(DeleteRenderbuffers)(1, &tmp_rb); tmp_rb = 0; }
+    if (tmp_fbo) { GL(DeleteFramebuffers)(1, &tmp_fbo); tmp_fbo = 0; }
+    if (tmp_tex) { GL(DeleteTextures)(1, &tmp_tex); tmp_tex = 0; }
+    tmp_w = tmp_h = 0;
+    fprintf(stderr, "[gl] picture at %dx (%dx%d)%s", S, 1024 * S, 512 * S, samples > 1 ? "" : "\n");
+    if (samples > 1) fprintf(stderr, ", %dx MSAA\n", samples);
     any_dirty = 1;
     memset(dirty, 1, sizeof dirty);
     glr_upload(0, 0, 1024, 512);
@@ -547,6 +608,18 @@ int glr_set_scale(int s) {
 }
 
 int glr_scale(void) { return S; }
+int glr_samples(void) { return S ? samples : 0; }
+
+/* With MSAA: average the samples of the shown part into hi_tex. */
+static void resolve(void) {
+    if (samples <= 1 || !need_resolve || !frame.gl || frame.w <= 0 || frame.h <= 0) return;
+    need_resolve = 0;
+    int x0 = frame.x * S, y0 = frame.y * S, x1 = (frame.x + frame.w) * S, y1 = (frame.y + frame.h) * S;
+    GL(BindFramebuffer)(GL_READ_FRAMEBUFFER, ms_fbo);
+    GL(BindFramebuffer)(GL_DRAW_FRAMEBUFFER, hi_fbo);
+    GL(BlitFramebuffer)(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
+}
 
 /* ---- presenting -------------------------------------------------------------------------- */
 
@@ -559,13 +632,9 @@ static void show(GLuint tex, float u0, float v0, float u1, float v1, float x0, f
     GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
     GL(Uniform4f)(u_show_rect, x0, y0, x1, y1);
     GL(Uniform4f)(u_show_src, u0, v0, u1, v1);
+    GL(Uniform1i)(u_show_smooth, linear);
     GL(DrawArrays)(GL_TRIANGLE_STRIP, 0, 4);
 }
-
-/* What to show: the hi-res VRAM region (in native pixels: x, y, w, h) placed at
- * (ox, oy) in a picture of pw x ph native pixels; or, from the software path, a
- * finished RGBA picture. */
-static struct { int gl, x, y, w, h, ox, oy, pw, ph; } frame;
 
 void glr_frame_vram(int x, int y, int w, int h, int ox, int oy, int pw, int ph) {
     glr_flush();
@@ -607,6 +676,7 @@ static void draw_frame(int x, int y, int w, int h, int tw, int th, int linear, i
 }
 
 void glr_present_to_window(int ww, int wh, int px, int py, int pw, int ph, int linear) {
+    resolve();
     GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
     GL(Viewport)(0, 0, ww, wh);
     GL(ClearColor)(0, 0, 0, 1);
@@ -619,6 +689,7 @@ void glr_present_to_window(int ww, int wh, int px, int py, int pw, int ph, int l
 int glr_read_frame(uint32_t **rgba, size_t *cap, int *w, int *h) {
     int W = frame.gl ? frame.pw * S : frame.pw, H = frame.gl ? frame.ph * S : frame.ph;
     if (W <= 0 || H <= 0) return 0;
+    resolve();
     if (shot_w != W || shot_h != H) { make_target(&shot_tex, &shot_fbo, W, H, GL_NEAREST); shot_w = W; shot_h = H; }
     GL(BindFramebuffer)(GL_FRAMEBUFFER, shot_fbo);
     GL(Viewport)(0, 0, W, H);

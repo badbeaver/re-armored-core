@@ -60,9 +60,11 @@ the enemy, so a script holding fire wins the first mission and reaches the garag
 (about frame 6300 with the README's press sequence), and `AC_GPULOG=N` logs every GPU
 command of video frame N to stderr and saves VRAM to `build/vram.bin`. `AC_PERF=1` prints the
 emulation time per frame (every 100 frames), and `AC_OVERLAY_SHOT=FRAME[:TAB]` (window mode)
-opens the settings overlay at FRAME on tab 0-4, saves the window to `build/overlay.bmp` and exits.
+opens the settings overlay at FRAME on tab 0-4 (-1: just the game picture), saves the window to
+`build/overlay.bmp` and exits.
 `--scale N` sets the internal resolution (headless runs default to 1, the original picture),
 `--renderer gpu|software` who draws it above 1x (headless GPU runs open a hidden window),
+`--antialias N` the MSAA samples (0 = off),
 `--widescreen` turns on the 16:9 hack, and `--full-detail 0` gives the original distant models.
 
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
@@ -86,6 +88,13 @@ Graphics (`[graphics]` in the ini):
   and CPU. `software` draws it on the CPU (large triangles split across cores): about
   6 ms per frame at 4x, 15 ms at 8x, close to the 20 ms limit. Both give the same picture,
   apart from rounding in a few blended glow effects. The window itself always uses OpenGL.
+- `antialias` (default `4x`; `off`, `2x`, `4x`, `8x`): multisampling for the `gpu`
+  renderer, which smooths the jagged edges of 3D polygons (not the insides of textures
+  or the 2D). Its cost was too small to measure here. The multisampled picture is kept
+  under 512 MB, so high scales get fewer samples (8x scale: at most 4x MSAA).
+- With `filter = linear`, a picture larger than the window (high scale, small window)
+  is shrunk by averaging the pixels each window pixel covers, which also smooths edges
+  and fine textures; `nearest` keeps hard pixels.
 - `filter`: `linear` (smooth) or `nearest` scaling to the window.
 - `widescreen`: 16:9 hack, active while a mission is running. The 3D is
   projected narrower and the picture shown 16:9, so more of the scene is visible; the

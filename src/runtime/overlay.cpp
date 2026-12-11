@@ -9,7 +9,7 @@
 #include <string.h>
 
 extern "C" {
-extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer;
+extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer, g_antialias;
 void host_reshow(void);
 void gpu_set_scale(int scale);
 int gpu_scale(void);
@@ -145,6 +145,19 @@ static void tab_graphics(void) {
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Who draws the sharper picture. Both give the same result;\nthe graphics card is much faster at high scales.");
+    if (g_gpu_renderer) {
+        static const int aa_values[] = {0, 2, 4, 8};
+        const char *aa_names[] = {"Off", "2x MSAA", "4x MSAA", "8x MSAA"};
+        int aa = 0;
+        for (int i = 0; i < 4; i++) if (g_antialias >= aa_values[i]) aa = i;
+        if (ImGui::Combo("Anti-aliasing", &aa, aa_names, 4)) {
+            const char *v[] = {"off", "2x", "4x", "8x"};
+            set_and_reload("graphics", "antialias", v[aa]);
+            gpu_set_scale(g_render_scale);
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Smooths the jagged edges of 3D polygons.\nAt high resolution scales the graphics card may\nuse fewer samples (memory).");
+    }
     int filter = g_linear_filter ? 0 : 1;
     const char *filters[] = {"Smooth (linear)", "Sharp (nearest)"};
     if (ImGui::Combo("Scaling filter", &filter, filters, 2)) set_and_reload("graphics", "filter", filter ? "nearest" : "linear");

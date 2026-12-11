@@ -347,7 +347,8 @@ static void redraw(void) {
 }
 
 /* Test aid: AC_OVERLAY_SHOT=FRAME[:TAB] opens the settings at FRAME (on tab
- * 0-4), saves the window to build/overlay.bmp and exits. */
+ * 0-4; -1: only the game picture, without the settings), saves the window to
+ * build/overlay.bmp and exits. */
 static void overlay_shot(void) {
     static int at = -2, tab;
     if (at == -2) {
@@ -357,7 +358,7 @@ static void overlay_shot(void) {
     }
     if (at < 0 || frame_count != at) return;
     ensure_window();
-    set_overlay(1);
+    if (tab >= 0) set_overlay(1);
     for (int i = 0; i < 4; i++) {
         overlay_select_tab(tab);
         SDL_Event e;

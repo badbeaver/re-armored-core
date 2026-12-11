@@ -29,6 +29,13 @@
 - [x] M5: mouse + keyboard aim (and true analog right stick)
 - [x] M6: upscaled renderer, widescreen, settings overlay
 - [x] M7: GPU (OpenGL 3.3) renderer for the hi-res copy and presenting (see M7 notes)
+- [x] Anti-aliasing on the GPU renderer (MSAA, area-averaged shrinking; see M7 notes)
+- [ ] Option to skip the intros (logos and opening movie) straight to the title screen
+- [ ] Separate menu controls for keyboard and mouse: today menus use the pad mapping, so
+  W/S move but A/D don't (they are bound to turning), the keypad works, confirm is Space
+  and back is the right mouse button. Menus should get their own bindings (arrows and
+  WASD to move, Enter/Space to confirm, Esc/Backspace to go back) while a mission's
+  controls stay as they are.
 - [ ] Final project: smoother motion than the original. The PAL game shows 50 frames/s
   but its logic moves things only every 2-3 frames (about 20 Hz); in-between frames
   would need interpolated object and camera positions (game-specific).
@@ -236,4 +243,12 @@ splat calls functions (harmless, never called).
   mission frames 0.00% of pixels off by more than 24/255; the garage title glow (a
   feedback effect) drifts a little (0.13%) from blend rounding. Save card identical
   across 1x, software 4x and GPU 4x. Speed at 8x in the fight: ~2 ms/frame vs ~15.
-- Anti-aliasing (MSAA or supersampling of the hi-res target) can now be added here.
+- Anti-aliasing: the hi-res target is a multisampled renderbuffer (2/4/8 samples,
+  default 4; capped by GL_MAX_SAMPLES and 512 MB), resolved into the shown texture
+  once per frame (only the displayed region). Fills (scissored clears), uploads and
+  copies (same-size MS-to-MS blits through an MS scratch target) keep working on it.
+  Transparent texels are discarded, so cut-out texture edges are not smoothed.
+  Presenting with the linear filter averages up to 8x8 bilinear taps per window pixel
+  when the picture is shrunk (supersampling when the scale exceeds the window).
+  Checked: edges smooth, no seams, garage menus intact, save card identical at 8x with
+  MSAA; no measurable cost at 3x or 8x.
