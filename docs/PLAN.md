@@ -204,6 +204,12 @@ splat calls functions (harmless, never called).
   far-path precision (forcing the near path changed nothing). Partly one-sided plates
   seen from behind: `nocull` hooks on the 12 NCLIP helpers of the model drawers make
   them two-sided (`double_sided`). The rest is the models' thin shapes at sub-pixel size.
+- Two-sided on every model let back faces show through near models (the player's rifle,
+  arm and back parts at some angles): with no depth buffer the game's back-to-front
+  sort assumes culled back faces. Now only objects the game itself counts as distant
+  (the lod hook's original value is the cut-down base, i.e. > 0x1000 from the camera)
+  are two-sided; checked: the player's AC is identical to one-sided, the far enemy
+  keeps its filled-in chest.
 - Emulated time is counted in CPU instructions, so enhancements that make the game draw
   more cost it time. Measured: the update count shifts by at most one in ~3000 frames,
   enough to make a scripted fight diverge but not a slowdown.

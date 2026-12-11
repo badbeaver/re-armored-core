@@ -86,6 +86,8 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
     }
     case HOOK_LOD:
         /* full_detail: always the detailed models (base 0), never the distant set */
+        /* the game's own choice says whether the object is far: two-sided only then */
+        gte_far_object(mem_r32(c->r[29] + addr) != 0);
         if (g_full_detail) mem_w32(c->r[29] + addr, 0);
         break;
     case HOOK_MUSIC: {

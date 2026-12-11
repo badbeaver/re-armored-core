@@ -17,7 +17,8 @@ look ov208 80078158 *8003A358+220
 #      part count (x2) = the cut-down set, which the caller picks for objects more
 #      than 0x1000 from the camera on any axis (ov206 8005E708, ov207 8005E0F0,
 #      ov208 8005D8A4). The near-path callers always pass 0. With full_detail on,
-#      aim.c sets it to 0.
+#      aim.c sets it to 0. Its original value also marks the object as distant
+#      for double_sided (below).
 lod ov206 800591C4 14
 lod ov206 800660AC 18
 lod ov207 80058BAC 14
@@ -28,7 +29,8 @@ lod ov208 80065380 18
 # nocull: the 9-instruction helpers that run NCLIP for the model drawers (ACs, MTs,
 #      props; not terrain). With double_sided on, aim.c tells the GTE to report the
 #      next NCLIP as front-facing, so one-sided plates don't open up when seen from
-#      behind. Degenerate (zero-area) faces stay culled.
+#      behind; only for objects the lod hook saw as distant (on near ones, with no
+#      depth buffer, back faces showed through the front). Degenerate faces stay culled.
 nocull ov206 800586E8
 nocull ov206 80059784
 nocull ov206 80065424

@@ -169,7 +169,7 @@ static void tab_graphics(void) {
     checkbox("Sub-pixel precision", "graphics", "subpixel", true,
              "Above 1x, polygons use the exact positions the game\ncomputed instead of whole pixels: less wobble, and\nfar-away models no longer lose tiny triangles.");
     checkbox("Two-sided models", "graphics", "double_sided", true,
-             "Draws the back of thin one-sided parts too, so ACs\ndon't show flickering holes as they turn.");
+             "Draws the back of thin one-sided parts of distant\nmodels too, so far-away ACs don't show flickering\nholes as they turn.");
     bool fs = g_fullscreen != 0;
     if (ImGui::Checkbox("Fullscreen (F11, Alt+Enter)", &fs)) {
         host_toggle_fullscreen();

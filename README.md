@@ -107,8 +107,10 @@ Graphics (`[graphics]` in the ini):
 - `subpixel` (default on, above 1x): the GTE records the exact position behind each
   screen coordinate it computes; polygons and the game's back-face test use it, so
   geometry wobbles less and tiny distant triangles aren't culled by rounding.
-- `double_sided` (default on): models (ACs, MTs, props; not terrain) are drawn
-  two-sided, so thin one-sided plates don't open flickering holes as they turn.
+- `double_sided` (default on): distant models (ACs, MTs, props the game counts as far
+  away; not terrain) are drawn two-sided, so thin one-sided plates don't open
+  flickering holes as they turn. Near models stay one-sided: the PS1 has no depth
+  buffer, and their back faces could be sorted in front of the faces hiding them.
 - These graphics options make the game's own code do a little more work per frame,
   which can shift its timing by a frame now and then (as more load would on a PS1);
   the game's update rate was measured unchanged.

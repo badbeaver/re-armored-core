@@ -132,8 +132,10 @@ extern int g_gl_frame;         /* set by gpu_vblank: this frame is in the graphi
 void host_video_init(void);    /* open the window (hidden when headless) and OpenGL */
 extern int g_full_detail;     /* detailed models at any distance */
 extern int g_subpixel;
-extern int g_double_sided;    /* models drawn two-sided */
-void gte_nocull_next(void);   /* the next NCLIP reports front-facing unless degenerate */        /* sub-pixel vertex positions for the hi-res renderer */
+extern int g_double_sided;    /* distant models drawn two-sided */
+void gte_nocull_next(void);   /* the next NCLIP reports front-facing unless degenerate (distant models) */
+void gte_far_object(int far); /* the model being drawn is a distant one */
+/* sub-pixel vertex positions for the hi-res renderer */
 /* Exact (16.16) screen position the GTE computed for a screen-coordinate word,
  * if it projected one recently; 0 if not known. */
 int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y);
