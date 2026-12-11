@@ -142,7 +142,8 @@ void gpu_set_scale(int scale);
 int gpu_scale(void);
 void host_toggle_fullscreen(void);
 void input_mouse_buttons(uint32_t sdl_mask);
-void input_mouse_wheel(void);
+void input_mouse_wheel(int dir);       /* +1 up, -1 down */
+int input_menu_mode(void);             /* outside missions: menu keys and mouse */
 
 /* Direct aim (aim.c). */
 int aim_active(void);

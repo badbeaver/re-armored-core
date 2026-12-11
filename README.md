@@ -134,6 +134,16 @@ mouse and the right stick aim directly and smoothly (not as button presses); set
 `sensitivity`/`invert_y` under `[mouse]` and `stick_turn_speed`/`stick_look_speed` under
 `[options]` (`stick_aim = buttons` restores the d-pad style).
 
+Outside missions (menus, garage, briefings, the pause screen) the keyboard and mouse
+switch to menu controls (`[menu_keys]`, and `menu_*` under `[mouse]`): WASD or the arrows
+move, Enter confirms (it presses Cross and Start, so it also gets past "Push Start
+Button" and resumes from pause), Space confirms, Esc goes back (Triangle), Backspace is
+Select (quit from the pause screen), Q/E are L1/R1. Mouse clicks confirm (left) and go
+back (right) without capturing the mouse, and the wheel moves up and down. A captured
+mouse is let go in menus and taken again when the mission continues (unless you pressed
+Esc). Gamepad controls are the same everywhere. Older settings files get the
+`[menu_keys]` defaults added on first start.
+
 Hold Tab to fast-forward. The game pauses while its window is minimised or in the
 background (`pause_unfocused = false` in the ini to turn that off). `hide_logo_shadow = true` (under
 `[options]`) hides the offset copy the game draws behind the Raven's Nest logo when

@@ -13,7 +13,12 @@
  * - Axes listed in "proportional" are otherwise pulsed in proportion to the
  *   deflection (also the fallback for direct aim outside player control).
  * The mouse (once captured by a click in the window) aims through aim.c;
- * its buttons and wheel are bound in [mouse]. */
+ * its buttons and wheel are bound in [mouse].
+ *
+ * Outside missions (menus, garage, briefings, the pause screen: no AC is being
+ * updated) the keyboard uses [menu_keys] instead of [keyboard], and the mouse
+ * buttons work without capturing (menu_left, menu_right, menu_middle; the wheel
+ * presses up/down). A key can press several buttons: "Return = cross+start". */
 #include "hw.h"
 
 #include <SDL3/SDL.h>
@@ -26,8 +31,8 @@ static const char *btn_names[NBTN] = {"select", "l3", "r3", "start", "up", "righ
                                       "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"};
 
 #define MAXB 64
-static struct { SDL_Scancode key; int btn; } keys[MAXB];
-static int nkeys;
+static struct { SDL_Scancode key; uint32_t btns; } keys[MAXB], mkeys[MAXB];
+static int nkeys, nmkeys;
 static struct { SDL_GamepadButton b; int btn; } pbtn[MAXB];
 static int npbtn;
 /* axis bindings: axis, direction (-1/+1), button */
@@ -40,8 +45,14 @@ static int stick_direct = 1;
 static float stick_turn_speed = 20.0f, stick_look_speed = 16.0f; /* game units per video frame */
 /* mouse: left, middle, right, x1, x2, wheel */
 static int mouse_btn[6] = {B_SQUARE, B_CIRCLE, B_TRIANGLE, -1, -1, B_CIRCLE};
-static uint32_t mouse_held;          /* SDL button mask while captured */
+/* in menus: left, middle, right, x1, x2 */
+static int menu_mouse_btn[5] = {B_CROSS, -1, B_TRIANGLE, -1, -1};
+static int menu_wheel = 1;           /* the wheel presses up/down in menus */
+static uint32_t mouse_held;          /* SDL button mask (captured, or in menus) */
 static int wheel_frames;             /* wheel press still being held */
+static int wheel_dir;                /* +1 up, -1 down */
+int aim_in_mission(void);
+int input_menu_mode(void) { return !aim_in_mission(); }
 extern float g_mouse_sens;
 extern int g_mouse_invert;
 int aim_active(void);
@@ -55,9 +66,20 @@ int g_fullscreen = 0;
 int g_ws_now = 0;
 int g_full_detail = 1;
 int g_subpixel = 1;
-int g_gpu_renderer = 1;
-int g_antialias = 4;         /* MSAA samples (graphics card renderer), 0 = off */      /* hi-res picture drawn by the graphics card (else by the CPU) */
+int g_gpu_renderer = 1;      /* hi-res picture drawn by the graphics card (else by the CPU) */
+int g_antialias = 4;         /* MSAA samples (graphics card renderer), 0 = off */
 int g_double_sided = 1;
+
+/* [menu_keys] defaults; also appended to an older settings file without them */
+#define MENU_KEYS_INI \
+    "[menu_keys]\n" \
+    "# keys outside missions (menus, garage, briefings, pause screen); same format,\n" \
+    "# and one key may press several buttons (cross+start). In menus cross confirms,\n" \
+    "# triangle goes back; the title screen wants start.\n" \
+    "Up = up\nDown = down\nLeft = left\nRight = right\n" \
+    "W = up\nS = down\nA = left\nD = right\n" \
+    "Return = cross+start\nSpace = cross\nEscape = triangle\nBackspace = select\n" \
+    "Q = l1\nE = r1\n"
 
 static const char *DEFAULT_INI =
 "# armored-core-recomp controls. Delete this file to get the defaults back.\n"
@@ -73,6 +95,8 @@ static const char *DEFAULT_INI =
 "Q = left\nE = right\nR = l2\nF = r2\n"
 "Space = cross\nJ = square\nK = triangle\nL = circle\n"
 "Return = start\nBackspace = select\n"
+"\n"
+MENU_KEYS_INI
 "\n"
 "[gamepad]\n"
 "# control = button. Controls: a b x y (Xbox names; a = bottom face button),\n"
@@ -130,7 +154,13 @@ static const char *DEFAULT_INI =
 "middle = circle\n"
 "wheel = circle\n"
 "x1 = none\n"
-"x2 = none\n";
+"x2 = none\n"
+"# outside missions the buttons work without capturing the mouse:\n"
+"menu_left = cross\n"
+"menu_right = triangle\n"
+"menu_middle = none\n"
+"# the wheel moves up and down in menus\n"
+"menu_wheel = true\n";
 
 static int find_btn(const char *s) {
     for (int i = 0; i < NBTN; i++) if (!SDL_strcasecmp(s, btn_names[i])) return i;
@@ -153,6 +183,14 @@ static void bind(const char *section, char *k, char *v) {
         static const char *names[6] = {"left", "middle", "right", "x1", "x2", "wheel"};
         if (!strcmp(k, "sensitivity")) { g_mouse_sens = (float)SDL_atof(v); return; }
         if (!strcmp(k, "invert_y")) { g_mouse_invert = truthy(v); return; }
+        if (!strcmp(k, "menu_wheel")) { menu_wheel = truthy(v); return; }
+        static const char *menu_names[5] = {"menu_left", "menu_middle", "menu_right", "menu_x1", "menu_x2"};
+        for (int i = 0; i < 5; i++)
+            if (!strcmp(k, menu_names[i])) {
+                menu_mouse_btn[i] = !SDL_strcasecmp(v, "none") ? -1 : find_btn(v);
+                if (menu_mouse_btn[i] < 0 && SDL_strcasecmp(v, "none")) fprintf(stderr, "[input] unknown button '%s'\n", v);
+                return;
+            }
         for (int i = 0; i < 6; i++)
             if (!strcmp(k, names[i])) {
                 mouse_btn[i] = !SDL_strcasecmp(v, "none") ? -1 : find_btn(v);
@@ -187,12 +225,25 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "hide_logo_shadow")) g_hide_logo_shadow = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
         return;
     }
-    int b = find_btn(v);
-    if (b < 0) { fprintf(stderr, "[input] unknown button '%s' for '%s'\n", v, k); return; }
-    if (!strcmp(section, "keyboard")) {
+    if (!strcmp(section, "keyboard") || !strcmp(section, "menu_keys")) {
+        uint32_t btns = 0;
+        char tmp[128];
+        SDL_strlcpy(tmp, v, sizeof tmp);
+        for (char *save = NULL, *t = SDL_strtok_r(tmp, "+ ", &save); t; t = SDL_strtok_r(NULL, "+ ", &save)) {
+            int b = find_btn(t);
+            if (b < 0) { fprintf(stderr, "[input] unknown button '%s' for '%s'\n", t, k); return; }
+            btns |= 1u << b;
+        }
         SDL_Scancode sc = SDL_GetScancodeFromName(k);
         if (sc == SDL_SCANCODE_UNKNOWN) { fprintf(stderr, "[input] unknown key '%s'\n", k); return; }
-        if (nkeys < MAXB) { keys[nkeys].key = sc; keys[nkeys].btn = b; nkeys++; }
+        int menu = section[0] == 'm';
+        if (menu && nmkeys < MAXB) { mkeys[nmkeys].key = sc; mkeys[nmkeys].btns = btns; nmkeys++; }
+        if (!menu && nkeys < MAXB) { keys[nkeys].key = sc; keys[nkeys].btns = btns; nkeys++; }
+        return;
+    }
+    int b = find_btn(v);
+    if (b < 0) { fprintf(stderr, "[input] unknown button '%s' for '%s'\n", v, k); return; }
+    if (0) {
     } else if (!strcmp(section, "gamepad")) {
         size_t n = strlen(k);
         if (n > 1 && (k[n - 1] == '-' || k[n - 1] == '+')) {
@@ -215,9 +266,11 @@ static void bind(const char *section, char *k, char *v) {
 }
 
 static char ini_file[512];
+static int ini_cache_ok;
 
 void input_init(const char *ini_path) {
     SDL_strlcpy(ini_file, ini_path, sizeof ini_file);
+    ini_cache_ok = 0;
     FILE *f = fopen(ini_path, "rb");
     if (!f) {
         FILE *w = fopen(ini_path, "wb");
@@ -225,11 +278,16 @@ void input_init(const char *ini_path) {
         f = fopen(ini_path, "rb");
     }
     char line[256], section[32] = "";
+    int menu_seen = 0;
     if (f) {
         while (fgets(line, sizeof line, f)) {
             char *s = trim(line);
             if (!*s || *s == '#' || *s == ';') continue;
-            if (*s == '[') { char *e = strchr(s, ']'); if (e) { *e = 0; SDL_strlcpy(section, s + 1, sizeof section); } continue; }
+            if (*s == '[') {
+                char *e = strchr(s, ']');
+                if (e) { *e = 0; SDL_strlcpy(section, s + 1, sizeof section); if (!strcmp(section, "menu_keys")) menu_seen = 1; }
+                continue;
+            }
             char *eq = strchr(s, '=');
             if (!eq) continue;
             *eq = 0;
@@ -238,8 +296,20 @@ void input_init(const char *ini_path) {
             bind(section, k, v);
         }
         fclose(f);
+        if (!menu_seen) {   /* settings from before menu keys existed: add the defaults */
+            FILE *a = fopen(ini_path, "ab");
+            if (a) { fputs("\n" MENU_KEYS_INI, a); fclose(a); fprintf(stderr, "[input] added default menu keys to %s\n", ini_path); }
+            char *copy = SDL_strdup(MENU_KEYS_INI), *save = NULL;
+            for (char *l = SDL_strtok_r(copy, "\n", &save); l; l = SDL_strtok_r(NULL, "\n", &save)) {
+                char *s = trim(l), *eq = strchr(s, '=');
+                if (!*s || *s == '#' || *s == '[' || !eq) continue;
+                *eq = 0; bind("menu_keys", trim(s), trim(eq + 1));
+            }
+            SDL_free(copy);
+        }
     }
     if (!nkeys && !npbtn && !npaxis) { /* unreadable file: fall back to the defaults */
+        nmkeys = 0;
         char *copy = SDL_strdup(DEFAULT_INI), *save = NULL;
         SDL_strlcpy(section, "", sizeof section);
         for (char *l = SDL_strtok_r(copy, "\n", &save); l; l = SDL_strtok_r(NULL, "\n", &save)) {
@@ -283,7 +353,7 @@ void input_gamepad_removed(uint32_t id) {
 
 /* Mouse buttons and wheel (only while the mouse is captured; host.c). */
 void input_mouse_buttons(uint32_t sdl_mask) { mouse_held = sdl_mask; }
-void input_mouse_wheel(void) { wheel_frames = 6; }
+void input_mouse_wheel(int dir) { wheel_frames = 6; wheel_dir = dir; }
 
 static int is_aim_btn(int b) { return b == B_LEFT || b == B_RIGHT || b == B_L2 || b == B_R2; }
 
@@ -291,13 +361,21 @@ static int is_aim_btn(int b) { return b == B_LEFT || b == B_RIGHT || b == B_L2 |
  * (all drive pad 1). Called once per video frame. */
 uint16_t input_buttons(void) {
     uint32_t down = 0;
-    for (int i = 0; i < 5; i++)
-        if ((mouse_held & SDL_BUTTON_MASK(i + 1)) && mouse_btn[i] >= 0) down |= 1u << mouse_btn[i];
-    if (wheel_frames > 0) { wheel_frames--; if (mouse_btn[5] >= 0) down |= 1u << mouse_btn[5]; }
+    int menu = input_menu_mode();
+    for (int i = 0; i < 5; i++) {
+        int b = menu ? menu_mouse_btn[i] : mouse_btn[i];
+        if ((mouse_held & SDL_BUTTON_MASK(i + 1)) && b >= 0) down |= 1u << b;
+    }
+    if (wheel_frames > 0) {
+        wheel_frames--;
+        if (menu) { if (menu_wheel) down |= 1u << (wheel_dir > 0 ? B_UP : B_DOWN); }
+        else if (mouse_btn[5] >= 0) down |= 1u << mouse_btn[5];
+    }
     int direct = stick_direct && aim_active();
     float yaw = 0, pitch = 0;
     const bool *k = SDL_GetKeyboardState(NULL);
-    for (int i = 0; i < nkeys; i++) if (k[keys[i].key]) down |= 1u << keys[i].btn;
+    if (menu) { for (int i = 0; i < nmkeys; i++) if (k[mkeys[i].key]) down |= mkeys[i].btns; }
+    else for (int i = 0; i < nkeys; i++) if (k[keys[i].key]) down |= keys[i].btns;
     for (int p = 0; p < MAXPADS; p++) {
         if (!pads[p]) continue;
         for (int i = 0; i < npbtn; i++) if (SDL_GetGamepadButton(pads[p], pbtn[i].b)) down |= 1u << pbtn[i].btn;
@@ -343,11 +421,14 @@ const char *input_ini_path(void) { return ini_file; }
 /* Forget every binding and option, then read the ini again. Graphics values
  * keep their current value unless the file sets them. */
 void input_reload(void) {
-    nkeys = npbtn = npaxis = 0;
+    nkeys = nmkeys = npbtn = npaxis = 0;
     deadzone = 0.25f; invert_look = 0; stick_direct = 1;
     stick_turn_speed = 20.0f; stick_look_speed = 16.0f;
     static const int mouse_default[6] = {B_SQUARE, B_CIRCLE, B_TRIANGLE, -1, -1, B_CIRCLE};
     memcpy(mouse_btn, mouse_default, sizeof mouse_btn);
+    static const int menu_mouse_default[5] = {B_CROSS, -1, B_TRIANGLE, -1, -1};
+    memcpy(menu_mouse_btn, menu_mouse_default, sizeof menu_mouse_btn);
+    menu_wheel = 1;
     SDL_strlcpy(proportional_axes, "rightx righty", sizeof proportional_axes);
     g_mouse_sens = 1.0f; g_mouse_invert = 0; g_pause_unfocused = 1; g_hide_logo_shadow = 0;
     if (ini_file[0]) input_init(ini_file);
@@ -373,7 +454,6 @@ static void ini_free(IniText *t) { for (int i = 0; i < t->n; i++) SDL_free(t->li
 
 /* Parsed copy for the overlay's many reads per frame; dropped on every write. */
 static IniText ini_cache;
-static int ini_cache_ok;
 static const IniText *ini_cached(void) {
     if (!ini_cache_ok) { ini_free(&ini_cache); ini_load(&ini_cache); ini_cache_ok = 1; }
     return &ini_cache;
@@ -458,6 +538,15 @@ const char *input_ini_get(const char *section, const char *key, const char *def)
     return r;
 }
 
+/* Whether value (one button or several joined by '+') presses button. */
+static int value_has(const char *value, const char *button) {
+    char tmp[256];
+    SDL_strlcpy(tmp, value, sizeof tmp);
+    for (char *save = NULL, *t = SDL_strtok_r(tmp, "+ ", &save); t; t = SDL_strtok_r(NULL, "+ ", &save))
+        if (!SDL_strcasecmp(t, button)) return 1;
+    return 0;
+}
+
 /* The keys in [section] bound to a PS1 button; returns how many (at most max). */
 int input_ini_keys_for(const char *section, const char *button, char (*keys_out)[48], int max) {
     const IniText *t = ini_cached();
@@ -465,6 +554,6 @@ int input_ini_keys_for(const char *section, const char *button, char (*keys_out)
     int n = 0;
     for (int i = 0; i < t->n && n < max; i++)
         if (ini_parse(t->line[i], sec, sizeof sec, k, sizeof k, v, sizeof v) == 2 &&
-            !SDL_strcasecmp(sec, section) && !SDL_strcasecmp(v, button)) SDL_strlcpy(keys_out[n++], k, 48);
+            !SDL_strcasecmp(sec, section) && value_has(v, button)) SDL_strlcpy(keys_out[n++], k, 48);
     return n;
 }

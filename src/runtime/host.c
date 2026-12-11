@@ -314,6 +314,7 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
 
 static int paused;
 static int captured;          /* mouse captured for aiming */
+static int recapture;         /* released because a menu came up: capture again in the mission */
 
 static void set_captured(int on) {
     if (!win || on == captured) return;
@@ -408,20 +409,21 @@ static int handle(const SDL_Event *e) {
         if (g_pause_unfocused && !g_headless) set_paused(1);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (!captured) { if (e->button.button == SDL_BUTTON_LEFT) set_captured(1); break; } /* this click only captures */
+        /* in menus clicks are buttons; in a mission the first click only captures */
+        if (!captured && !input_menu_mode()) { if (e->button.button == SDL_BUTTON_LEFT) set_captured(1); break; }
         input_mouse_buttons(SDL_GetMouseState(NULL, NULL));
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (captured) input_mouse_buttons(SDL_GetMouseState(NULL, NULL));
+        if (captured || input_menu_mode()) input_mouse_buttons(SDL_GetMouseState(NULL, NULL));
         break;
     case SDL_EVENT_MOUSE_MOTION:
         if (captured) aim_mouse(e->motion.xrel, e->motion.yrel);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
-        if (captured && e->wheel.y != 0) input_mouse_wheel();
+        if ((captured || input_menu_mode()) && e->wheel.y != 0) input_mouse_wheel(e->wheel.y > 0 ? 1 : -1);
         break;
     case SDL_EVENT_KEY_DOWN:
-        if (e->key.scancode == SDL_SCANCODE_ESCAPE) set_captured(0);
+        if (e->key.scancode == SDL_SCANCODE_ESCAPE) { set_captured(0); recapture = 0; }
         if (e->key.scancode == SDL_SCANCODE_F11 ||
             (e->key.scancode == SDL_SCANCODE_RETURN && (e->key.mod & SDL_KMOD_ALT) && !e->key.repeat))
             host_toggle_fullscreen();
@@ -433,10 +435,21 @@ static int handle(const SDL_Event *e) {
     return 0;
 }
 
+/* The mouse is not needed in menus (or the pause screen): let it go there, and
+ * take it again when the mission continues, unless the player released it. */
+static void menu_mouse(void) {
+    if (!win || g_headless) return;
+    int menu = input_menu_mode();
+    if (menu && captured) { set_captured(0); recapture = 1; }
+    else if (!menu && recapture && !captured && !paused && !overlay_is_open() &&
+             (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS)) { set_captured(1); recapture = 0; }
+}
+
 /* Called once per frame. While paused (window in the background), blocks here
  * without using the CPU; emulated time simply stops. */
 int host_poll(void) {
     SDL_Event e;
+    menu_mouse();
     while (SDL_PollEvent(&e)) if (handle(&e)) return 1;
     while (paused || overlay_is_open()) {
         if (overlay_is_open()) {

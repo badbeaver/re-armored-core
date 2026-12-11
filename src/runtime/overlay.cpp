@@ -31,6 +31,7 @@ static bool ov_ready, ov_open, ov_quit;
 /* Waiting for a key / gamepad control to bind to a PS1 button. */
 static enum { LISTEN_NONE, LISTEN_KEY, LISTEN_PAD } listen_kind;
 static int listen_btn;
+static bool listen_menu;   /* the key goes to [menu_keys] */
 
 /* Buttons in a friendlier order than the pad's bit order, with what they do in this game. */
 static const struct { const char *name, *label; } BUTTONS[] = {
@@ -71,7 +72,7 @@ extern "C" int overlay_event(const SDL_Event *e) {
     if (listen_kind == LISTEN_KEY && e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
         if (e->key.scancode != SDL_SCANCODE_ESCAPE) {
             const char *name = SDL_GetScancodeName(e->key.scancode);
-            if (name && *name) set_and_reload("keyboard", name, BUTTONS[listen_btn].name);
+            if (name && *name) set_and_reload(listen_menu ? "menu_keys" : "keyboard", name, BUTTONS[listen_btn].name);
         }
         listen_kind = LISTEN_NONE;
         return 1;
@@ -179,14 +180,16 @@ static void tab_graphics(void) {
 }
 
 static void tab_controls(void) {
-    ImGui::TextWrapped("Click + and press a key or gamepad control to add it; click a binding to remove it. Esc cancels.");
+    ImGui::TextWrapped("Click + and press a key or gamepad control to add it; click a binding to remove it. Esc cancels. "
+                       "Outside missions (menus, garage, pause screen) the keyboard uses the \"Keys in menus\" column.");
     if (listen_kind != LISTEN_NONE)
         ImGui::TextColored(ImVec4(1, 0.8f, 0.2f, 1), "Press a %s for %s...", listen_kind == LISTEN_KEY ? "key" : "gamepad button or stick direction",
                            BUTTONS[listen_btn].label);
-    if (!ImGui::BeginTable("binds", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+    if (!ImGui::BeginTable("binds", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
         return;
     ImGui::TableSetupColumn("PS1 button", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-    ImGui::TableSetupColumn("Keyboard", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+    ImGui::TableSetupColumn("Keys in missions", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+    ImGui::TableSetupColumn("Keys in menus", ImGuiTableColumnFlags_WidthStretch, 1.5f);
     ImGui::TableSetupColumn("Gamepad", ImGuiTableColumnFlags_WidthStretch, 1.5f);
     ImGui::TableHeadersRow();
     for (int b = 0; b < NB; b++) {
@@ -194,12 +197,12 @@ static void tab_controls(void) {
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(BUTTONS[b].label);
-        for (int col = 0; col < 2; col++) {
+        for (int col = 0; col < 3; col++) {
             ImGui::TableNextColumn();
-            const char *sec = col == 0 ? "keyboard" : "gamepad";
+            const char *sec = col == 0 ? "keyboard" : col == 1 ? "menu_keys" : "gamepad";
             char keys[16][48];
             int n = input_ini_keys_for(sec, BUTTONS[b].name, keys, 16);
-            ImGui::PushID(b * 2 + col);
+            ImGui::PushID(b * 3 + col);
             for (int i = 0; i < n; i++) {
                 ImGui::PushID(i);
                 if (ImGui::SmallButton(keys[i])) set_and_reload(sec, keys[i], nullptr);
@@ -207,7 +210,7 @@ static void tab_controls(void) {
                 ImGui::PopID();
                 ImGui::SameLine();
             }
-            if (ImGui::SmallButton("+")) { listen_kind = col == 0 ? LISTEN_KEY : LISTEN_PAD; listen_btn = b; }
+            if (ImGui::SmallButton("+")) { listen_kind = col < 2 ? LISTEN_KEY : LISTEN_PAD; listen_btn = b; listen_menu = col == 1; }
             ImGui::PopID();
         }
     }
@@ -235,6 +238,11 @@ static void tab_mouse(void) {
     button_combo("Wheel", "wheel", "circle");
     button_combo("Back (X1)", "x1", "none");
     button_combo("Forward (X2)", "x2", "none");
+    ImGui::SeparatorText("In menus (no need to capture the mouse)");
+    button_combo("Left button##menu", "menu_left", "cross");
+    button_combo("Right button##menu", "menu_right", "triangle");
+    button_combo("Middle button##menu", "menu_middle", "none");
+    checkbox("Wheel moves up and down", "mouse", "menu_wheel", true, nullptr);
 }
 
 static void tab_gamepad(void) {

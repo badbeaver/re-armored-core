@@ -20,6 +20,10 @@ static int in_control;
 static float got_yaw, got_pitch;
 int aim_active(void) { return in_control; }
 void aim_rate(float yaw, float pitch) { got_yaw += yaw; got_pitch += pitch; }
+static int in_mission = 1;
+int aim_in_mission(void) { return in_mission; }
+void input_mouse_buttons(uint32_t sdl_mask);
+void input_mouse_wheel(int dir);
 
 
 enum { B_UP = 4, B_RIGHT = 5, B_DOWN = 6, B_LEFT = 7, B_L2 = 8, B_R2 = 9, B_L1 = 10, B_R1 = 11,
@@ -144,6 +148,36 @@ int main(int argc, char **argv) {
         (void)n;
         check("ini: comment lines still there", strstr(text, "# internal resolution") != NULL, 1);
         check("ini: one widescreen line", strstr(text, "widescreen = true") != NULL && !strstr(text, "widescreen = false"), 1);
+    }
+
+    /* menus: their own keys (several buttons per key), mouse without capture, wheel */
+    check("menu keys: Return presses cross", input_ini_keys_for("menu_keys", "cross", keys, 16), 2);
+    check("menu keys: Return also presses start", input_ini_keys_for("menu_keys", "start", keys, 16), 1);
+    check("menu keys: A moves left", input_ini_keys_for("menu_keys", "left", keys, 16), 2);
+    input_mouse_buttons(SDL_BUTTON_LMASK);
+    check("mouse left in a mission: square", pressed(input_buttons(), B_SQUARE), 1);
+    in_mission = 0;
+    b = input_buttons();
+    check("mouse left in menus: cross", pressed(b, B_CROSS) && !pressed(b, B_SQUARE), 1);
+    input_mouse_buttons(SDL_BUTTON_RMASK);
+    check("mouse right in menus: triangle", pressed(input_buttons(), B_TRIANGLE), 1);
+    input_mouse_buttons(0);
+    input_mouse_wheel(1);
+    check("wheel up in menus: up", pressed(input_buttons(), B_UP), 1);
+    input_mouse_wheel(-1);
+    check("wheel down in menus: down", pressed(input_buttons(), B_DOWN), 1);
+    in_mission = 1;
+    for (int i = 0; i < 6; i++) b = input_buttons();
+    input_mouse_wheel(-1);
+    check("wheel in a mission: circle", pressed(input_buttons(), B_CIRCLE), 1);
+    {   /* a settings file from before menu keys gets the defaults added */
+        FILE *f = fopen("build/input_test_old.ini", "wb");
+        if (f) { fputs("[keyboard]\nW = up\n", f); fclose(f); }
+        input_init("build/input_test_old.ini");
+        check("old ini: menu keys added", input_ini_keys_for("menu_keys", "cross", keys, 16), 2);
+        input_reload();
+        check("old ini: added only once", input_ini_keys_for("menu_keys", "triangle", keys, 16), 1);
+        remove("build/input_test_old.ini");
     }
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

@@ -31,7 +31,9 @@
 - [x] M7: GPU (OpenGL 3.3) renderer for the hi-res copy and presenting (see M7 notes)
 - [x] Anti-aliasing on the GPU renderer (MSAA, area-averaged shrinking; see M7 notes)
 - [ ] Option to skip the intros (logos and opening movie) straight to the title screen
-- [ ] Separate menu controls for keyboard and mouse: today menus use the pad mapping, so
+- [x] Separate menu controls for keyboard and mouse (outside missions = no AC update for
+  10 frames, as for widescreen; Enter = cross+start, checked harmless through the whole
+  menu/garage/save script): today menus use the pad mapping, so
   W/S move but A/D don't (they are bound to turning), the keypad works, confirm is Space
   and back is the right mouse button. Menus should get their own bindings (arrows and
   WASD to move, Enter/Space to confirm, Esc/Backspace to go back) while a mission's
