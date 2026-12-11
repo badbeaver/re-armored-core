@@ -28,6 +28,9 @@
 - [x] M4: SDL3 gamepad with both sticks, rebindable controls
 - [x] M5: mouse + keyboard aim (and true analog right stick)
 - [x] M6: upscaled renderer, widescreen, settings overlay
+- [ ] Final project: smoother motion than the original. The PAL game shows 50 frames/s
+  but its logic moves things only every 2-3 frames (about 20 Hz); in-between frames
+  would need interpolated object and camera positions (game-specific).
 
 ## Findings so far (M0)
 - Disc: **SCES-00842** (Europe, PAL; English, French, German, Italian, plus files tagged `RU`).
