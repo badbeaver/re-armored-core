@@ -256,8 +256,10 @@ splat calls functions (harmless, never called).
   placed around one projected point (boost glow, flashes), and a flat panel behind the
   far wall (`AC_INTERP_DEBUG=1` paints polygons without a match magenta; `AC_INTERP_STATS=1`
   prints the shares). Unmatched vertices of a partly matched polygon move with its other
-  vertices; a polygon with a vertex that moved more than 48 native pixels, or whose
-  edges changed length by more than 8 px + 50%, is shown where it is.
+  vertices; a vertex that moved more than 48 native pixels stays where it is. The offset
+  is decided once per screen word per picture and reused by every polygon sharing that
+  word: decided per polygon (a fill-in or a rejected shape in one polygon, not in its
+  neighbour), shared vertices split and cracks opened across the floor.
 - A picture starts when the drawing area moves to the other buffer; glr then records
   every batch (with each vertex's offset to the previous picture) and fill. On video
   frame j of a shown picture (j = 0 at the switch), the shown buffer's recording is

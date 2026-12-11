@@ -13,6 +13,8 @@
  *    offset (glr stores it with the vertex). Vertices without one (2D, the HUD,
  *    vertices the game made itself) take the average offset of the polygon's
  *    other vertices, or stay put. Large jumps (cuts, respawns) are not smoothed.
+ *    An offset is kept per screen word for the picture, so every polygon sharing
+ *    a vertex moves it the same way (otherwise cracks open between them).
  *  - A picture starts when the drawing area moves to the other buffer; glr
  *    records each buffer's drawing, and on video frame j of the shown picture
  *    replays it with vertices (j + 1) / n of the way there (n: how long recent
@@ -46,6 +48,28 @@ static Pos *slot(int t, uint32_t key, int make) {
         if (p->key == key) return p;
     }
     return NULL;
+}
+
+/* offsets given to screen words in the picture being drawn */
+#define WORD_BITS 15
+static struct { uint32_t word, gen; float dx, dy; } words[1u << WORD_BITS];
+
+int interp_word(uint32_t word, float *dx, float *dy) {
+    uint32_t i = (word * 2654435761u) >> (32 - WORD_BITS);
+    for (int probe = 0; probe < 8; probe++, i = (i + 1) & ((1u << WORD_BITS) - 1)) {
+        if (words[i].gen != gen_of[cur]) return 0;
+        if (words[i].word == word) { *dx = words[i].dx; *dy = words[i].dy; return 1; }
+    }
+    return 0;
+}
+
+void interp_word_set(uint32_t word, float dx, float dy) {
+    uint32_t i = (word * 2654435761u) >> (32 - WORD_BITS);
+    for (int probe = 0; probe < 8; probe++, i = (i + 1) & ((1u << WORD_BITS) - 1))
+        if (words[i].gen != gen_of[cur] || words[i].word == word) {
+            words[i].word = word; words[i].gen = gen_of[cur]; words[i].dx = dx; words[i].dy = dy;
+            return;
+        }
 }
 
 void interp_draw_area(int y) {

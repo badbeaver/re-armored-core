@@ -486,26 +486,26 @@ static void polygon(void) {
     else if (g_interp_on && use_gl) {
         /* where each vertex was in the previous picture (vertices without a known
          * one move with the polygon's others) */
-        int known = 0, jump = 0, got[4] = {0};
+        /* The offset belongs to the screen word: decided the first time a word is
+         * drawn in this picture and reused by every polygon sharing it, so
+         * neighbouring polygons keep meeting (no cracks). */
+        int known = 0, got[4] = {0};
+        uint32_t words[4];
         float sx = 0, sy = 0;
         for (int k = 0; k < n; k++) {
-            uint32_t word = cmd[1 + (shaded ? k * (2 + (textured ? 1 : 0)) : k * (1 + (textured ? 1 : 0)))];
-            got[k] = interp_offset(gte_vertex_key(word), v[k].hx - g.off_x * S, v[k].hy - g.off_y * S, 48 * S, &v[k].dx, &v[k].dy);
-            if (got[k] == 2) jump = 1;
+            words[k] = cmd[1 + (shaded ? k * (2 + (textured ? 1 : 0)) : k * (1 + (textured ? 1 : 0)))];
+            got[k] = interp_word(words[k], &v[k].dx, &v[k].dy);
+            if (!got[k]) {
+                got[k] = interp_offset(gte_vertex_key(words[k]), v[k].hx - g.off_x * S, v[k].hy - g.off_y * S, 48 * S, &v[k].dx, &v[k].dy);
+                if (got[k]) interp_word_set(words[k], v[k].dx, v[k].dy);
+            }
             if (got[k]) { known++; sx += v[k].dx; sy += v[k].dy; }
         }
-        if (known && known < n)
-            for (int k = 0; k < n; k++) if (!got[k]) { v[k].dx = sx / known; v[k].dy = sy / known; }
-        /* a jump, or a shape that changed too much (likely vertices of another
-         * object matched): the polygon is shown where it is */
-        for (int k = 0; k < n && !jump; k++) {
-            int j = (k + 1) % n;
-            float ex = (float)(v[j].hx - v[k].hx), ey = (float)(v[j].hy - v[k].hy);
-            float px = ex + v[j].dx - v[k].dx, py = ey + v[j].dy - v[k].dy;
-            float now = sqrtf(ex * ex + ey * ey), was = sqrtf(px * px + py * py);
-            if (fabsf(now - was) > 8.0f * S + 0.5f * now) jump = 1;
-        }
-        if (jump) for (int k = 0; k < n; k++) v[k].dx = v[k].dy = 0;
+        for (int k = 0; k < n; k++)
+            if (!got[k]) {   /* moves with the polygon's other vertices, or stays */
+                v[k].dx = known ? sx / known : 0; v[k].dy = known ? sy / known : 0;
+                if (known) interp_word_set(words[k], v[k].dx, v[k].dy);
+            }
         static int dbg = -1;   /* AC_INTERP_DEBUG=1: polygons with no known vertex in magenta */
         if (dbg < 0) dbg = getenv("AC_INTERP_DEBUG") != NULL;
         if (dbg && !known) tint = 1;
