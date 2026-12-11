@@ -10,6 +10,8 @@
  *     --trace-from N   start tracing at frame N
  *     --turbo          don't pace to 50 fps (hold Tab for the same in a window)
  *     --press F:BTN    hold pad button BTN (start, cross, up, ...) for 6 frames from frame F
+ *     --wav FILE       also write the audio to FILE (works with --headless)
+ *     --mute           no audio output
  *     --trace          log hardware and BIOS activity
  */
 #include <SDL3/SDL.h>
@@ -22,10 +24,12 @@ void runtime_init(void);
 int runtime_function_count(void);
 int runtime_boot(const char *exe_path, const char *cue_path);
 void memcard_init(const char *dir);
+void host_audio_close(void);
 
 extern int g_headless, g_frame_limit, g_trace;
 extern const char *g_dump_path;
-extern int g_shot_every, g_turbo, g_trace_from;
+extern int g_shot_every, g_turbo, g_trace_from, g_mute;
+extern const char *g_wav_path;
 int host_add_press(const char *spec);
 
 int main(int argc, char **argv) {
@@ -46,9 +50,11 @@ int main(int argc, char **argv) {
             if (!host_add_press(argv[++i])) { fprintf(stderr, "bad --press %s\n", argv[i]); return 2; }
         }
         else if (!strcmp(argv[i], "--trace")) g_trace = 1;
+        else if (!strcmp(argv[i], "--wav") && i + 1 < argc) g_wav_path = argv[++i];
+        else if (!strcmp(argv[i], "--mute")) g_mute = 1;
     }
 
-    if (!SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO) | SDL_INIT_GAMEPAD)) {
+    if (!SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO | SDL_INIT_AUDIO) | SDL_INIT_GAMEPAD)) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
         return 1;
     }
@@ -63,6 +69,7 @@ int main(int argc, char **argv) {
     int rc = 0;
     if (exe) { memcard_init(saves_dir); rc = runtime_boot(exe, cue); }
     else if (!smoke) SDL_Log("nothing to do: pass --boot EXE --cue CUE (see README)");
+    host_audio_close();
     SDL_Quit();
     return rc;
 }

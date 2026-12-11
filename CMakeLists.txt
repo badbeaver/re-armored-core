@@ -24,7 +24,7 @@ endif()
 add_library(runtime STATIC
   src/runtime/runtime.c src/runtime/sched_irq.c src/runtime/bios.c src/runtime/io.c
   src/runtime/dma.c src/runtime/gpu.c src/runtime/cdrom.c src/runtime/gte.c
-    src/runtime/mdec.c src/runtime/memcard.c src/runtime/host.c)
+    src/runtime/mdec.c src/runtime/memcard.c src/runtime/spu.c src/runtime/host.c)
 target_link_libraries(runtime PUBLIC recomp_game SDL3::SDL3)
 target_compile_definitions(runtime PRIVATE _CRT_SECURE_NO_WARNINGS)
 

@@ -74,7 +74,7 @@ static void run(int n) {
         } else if (n == 3) {
             mem_w32(addr, cdrom_dma_word());
         } else if (n == 4) {
-            if (!from_ram) mem_w32(addr, 0); /* SPU RAM not emulated yet */
+            if (from_ram) spu_dma_write(mem_r32(addr)); else mem_w32(addr, spu_dma_read());
         } else if (n == 0) {
             if (from_ram) mdec_data_in(mem_r32(addr));
         } else if (n == 1) {

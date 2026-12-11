@@ -1,4 +1,4 @@
-/* Host side: SDL window, frame presentation, input polling, screenshots. */
+/* Host side: SDL window, frame presentation, audio output, input polling, screenshots. */
 #include "hw.h"
 
 #include <SDL3/SDL.h>
@@ -18,6 +18,51 @@ static int frame_count;
 int g_shot_every;            /* with g_dump_path: also save FILE-NNNNN.bmp every N frames */
 int g_turbo;                 /* run as fast as possible (window mode) */
 int g_trace_from;            /* turn tracing on at this frame */
+const char *g_wav_path;      /* also write all audio to this WAV file */
+int g_mute;                  /* no audio device */
+
+/* ---- audio ------------------------------------------------------------------- */
+
+static SDL_AudioStream *astream;
+static FILE *wav;
+static uint32_t wav_bytes;
+static int audio_tried;
+
+static void wav_header(uint32_t data) {
+    uint8_t h[44] = {'R','I','F','F',0,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,1,0,2,0,
+                     0x44,0xAC,0,0, 0x10,0xB1,2,0, 4,0,16,0,'d','a','t','a',0,0,0,0};
+    uint32_t riff = data + 36;
+    memcpy(h + 4, &riff, 4); memcpy(h + 40, &data, 4);
+    fseek(wav, 0, SEEK_SET); fwrite(h, 1, 44, wav); fseek(wav, 0, SEEK_END);
+}
+
+void host_audio_close(void) {
+    spu_flush();
+    if (wav) { wav_header(wav_bytes); fclose(wav); wav = NULL; }
+    if (astream) { SDL_DestroyAudioStream(astream); astream = NULL; }
+}
+
+static void audio_open(void) {
+    audio_tried = 1;
+    if (g_wav_path && (wav = fopen(g_wav_path, "wb")) != NULL) wav_header(0);
+    if (!g_headless && !g_mute) {
+        SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, 44100};
+        astream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+        if (astream) SDL_ResumeAudioStreamDevice(astream);
+        else fprintf(stderr, "[audio] no output device: %s\n", SDL_GetError());
+    }
+    atexit(host_audio_close);
+}
+
+void host_audio_push(const int16_t *stereo, int frames) {
+    if (!audio_tried) audio_open();
+    if (wav) { fwrite(stereo, 4, (size_t)frames, wav); wav_bytes += (uint32_t)frames * 4; }
+    if (astream) {
+        /* Keep at most ~120 ms queued: when fast-forwarding, drop audio instead of lagging. */
+        if (SDL_GetAudioStreamQueued(astream) > 44100 * 4 / 8) return;
+        SDL_PutAudioStreamData(astream, stereo, frames * 4);
+    }
+}
 
 /* Scripted input for headless tests: --press FRAME:BUTTON holds BUTTON for 6 frames. */
 #define MAX_PRESSES 64
@@ -80,6 +125,7 @@ void host_present(const uint16_t *vram_base, int x, int y, int w, int h, int rgb
         }
     }
     last_w = w; last_h = h;
+    spu_catch_up();
     frame_count++;
     if (g_trace_from && frame_count == g_trace_from) g_trace = 1;
     TRACE("[frame] %d\n", frame_count);

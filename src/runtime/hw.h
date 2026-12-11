@@ -88,6 +88,18 @@ void cdrom_write(uint32_t addr, uint32_t v);
 void cdrom_event(void);
 uint32_t cdrom_dma_word(void);
 
+/* SPU. */
+uint16_t spu_read16(uint32_t addr);
+void spu_write16(uint32_t addr, uint16_t v);
+void spu_dma_write(uint32_t w);
+uint32_t spu_dma_read(void);
+void spu_catch_up(void);
+void spu_flush(void);
+void spu_xa_push(const int16_t *lr, int frames, int rate);
+void spu_xa_reset(void);
+void host_audio_push(const int16_t *stereo, int frames);
+void host_audio_close(void);
+
 /* GTE. */
 void gte_reset(Cpu *c);
 

@@ -2,14 +2,7 @@
 #include "hw.h"
 
 static uint32_t memctl[16], ram_size, cache_ctl;
-static uint16_t spu_regs[0x200];
 static uint32_t sio_stat = 0x7; /* TX ready, RX not empty off */
-
-static uint32_t spu_read(uint32_t addr) {
-    uint32_t off = (addr - 0x1F801C00) >> 1;
-    if (addr == 0x1F801DAE) return spu_regs[(0x1F801DAA - 0x1F801C00) >> 1] & 0x3F; /* SPUSTAT mirrors SPUCNT */
-    return off < 0x200 ? spu_regs[off] : 0;
-}
 
 uint32_t io_read(uint32_t addr, int size) {
     uint32_t a = addr & 0x1FFFFFFF;
@@ -24,8 +17,8 @@ uint32_t io_read(uint32_t addr, int size) {
     else if (a >= 0x1F801810 && a < 0x1F801818) v = gpu_read(a & ~3u);
     else if (a >= 0x1F801820 && a < 0x1F801828) v = mdec_read(a & ~3u);
     else if (a >= 0x1F801C00 && a < 0x1F802000) {
-        v = spu_read(a & ~1u);
-        if (size == 4) v |= spu_read((a & ~1u) + 2) << 16;
+        v = spu_read16(a & ~1u);
+        if (size == 4) v |= (uint32_t)spu_read16((a & ~1u) + 2) << 16;
         if (size == 1) return (v >> ((a & 1) * 8)) & 0xFF;
         return v; /* already aligned to the requested halfword */
     }
@@ -67,9 +60,9 @@ void io_write(uint32_t addr, uint32_t v, int size) {
     else if (a == 0x1F801810 || a == 0x1F801814) gpu_write(a, v);
     else if (a == 0x1F801820 || a == 0x1F801824) mdec_write(a, v);
     else if (a >= 0x1F801C00 && a < 0x1F802000) {
-        uint32_t off = ((a & ~1u) - 0x1F801C00) >> 1;
-        if (off < 0x200) spu_regs[off] = (uint16_t)v;
-        if (size == 4 && off + 1 < 0x200) spu_regs[off + 1] = (uint16_t)(v >> 16);
+        if (size == 1) v = (v & 0xFF) << ((a & 1) * 8); /* byte writes are rare; keep the halfword shape */
+        spu_write16(a & ~1u, (uint16_t)v);
+        if (size == 4) spu_write16((a & ~1u) + 2, (uint16_t)(v >> 16));
     }
     else if (a >= 0x1F802000 && a < 0x1F803000) { /* expansion 2 (debug LEDs/serial) */ }
     else if (a == 0x1FFE0130) cache_ctl = v;

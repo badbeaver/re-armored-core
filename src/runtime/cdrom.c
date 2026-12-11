@@ -34,6 +34,55 @@ static uint8_t secq[SECQ][SECTOR_RAW];
 static int secq_head, secq_n;
 static uint8_t last_header[8];
 
+/* XA-ADPCM audio */
+static uint8_t filter_file, filter_chan, muted;
+static uint8_t vol_pending[4] = {0x80, 0, 0x80, 0}, vol[4] = {0x80, 0, 0x80, 0}; /* LL LR RR RL */
+static int32_t xa_hist[2][2];
+
+static const int32_t xa_k0[4] = {0, 60, 115, 98}, xa_k1[4] = {0, 0, -52, -55};
+
+/* Decode one Form 2 XA audio sector (18 sound groups) and hand it to the SPU. */
+static void xa_decode(const uint8_t *s) {
+    uint8_t coding = s[19];
+    int stereo = coding & 1, rate = (coding & 4) ? 18900 : 37800, eight = (coding & 0x10) != 0;
+    if (eight) return; /* 8-bit XA: not used by this game */
+    static int16_t mono[18 * 8 * 28], out[18 * 8 * 28 * 2];
+    int n = 0;
+    for (int g = 0; g < 18; g++) {
+        const uint8_t *grp = s + 24 + g * 128;
+        for (int u = 0; u < 8; u++) {
+            uint8_t p = grp[4 + u];
+            int shift = p & 15, filter = (p >> 4) & 3, ch = stereo ? (u & 1) : 0;
+            if (shift > 12) shift = 9;
+            int32_t *h = xa_hist[ch];
+            for (int j = 0; j < 28; j++) {
+                int32_t nib = (grp[16 + j * 4 + u / 2] >> ((u & 1) * 4)) & 15;
+                int32_t v = ((int32_t)(int16_t)(nib << 12)) >> shift;
+                v += (h[0] * xa_k0[filter] + h[1] * xa_k1[filter] + 32) >> 6;
+                if (v > 32767) v = 32767; if (v < -32768) v = -32768;
+                h[1] = h[0]; h[0] = v;
+                if (stereo) {
+                    /* units 0,2,4,6 left, 1,3,5,7 right; 28 samples each, paired in order */
+                    int frame = g * 112 + (u / 2) * 28 + j;
+                    out[frame * 2 + ch] = (int16_t)v;
+                } else {
+                    mono[n++] = (int16_t)v;
+                }
+            }
+        }
+    }
+    int frames = stereo ? 18 * 4 * 28 : n;
+    if (!stereo) for (int i = 0; i < n; i++) out[i * 2] = out[i * 2 + 1] = mono[i];
+    if (muted) memset(out, 0, (size_t)frames * 4);
+    for (int i = 0; i < frames; i++) {
+        int32_t l = out[i * 2], r = out[i * 2 + 1];
+        int32_t ol = (l * vol[0] + r * vol[3]) >> 7, or_ = (r * vol[2] + l * vol[1]) >> 7;
+        out[i * 2] = (int16_t)(ol > 32767 ? 32767 : ol < -32768 ? -32768 : ol);
+        out[i * 2 + 1] = (int16_t)(or_ > 32767 ? 32767 : or_ < -32768 ? -32768 : or_);
+    }
+    spu_xa_push(out, frames, rate);
+}
+
 /* queued interrupts: delivered one at a time, each after the previous is acked */
 typedef struct { uint8_t type; uint8_t bytes[16]; int len; uint64_t delay; } Pending;
 static Pending queue[8]; static int qlen;
@@ -135,7 +184,10 @@ void cdrom_event(void) {
         read_sector(read_lba);
         int is_audio = (mode & 0x40) && (sector[18] & 0x04); /* XA audio goes to the SPU */
         read_lba++;
-        if (!is_audio) {
+        if (is_audio) {
+            int match = !(mode & 0x08) || (sector[16] == filter_file && sector[17] == filter_chan);
+            if (match) xa_decode(sector);
+        } else {
             stat = 0x22;
             if (secq_n == SECQ) { secq_head = (secq_head + 1) % SECQ; secq_n--; } /* overrun */
             memcpy(secq[(secq_head + secq_n) % SECQ], sector, SECTOR_RAW);
@@ -175,8 +227,12 @@ static void command(uint8_t c) {
         mode = 0; reading = 0; secq_n = 0; stat = 0x02;
         r[0] = stat; push(3, r, 1, 0); push(2, r, 1, 80000);
         break;
-    case 0x0B: case 0x0C: case 0x0D: r[0] = stat; push(3, r, 1, 0); break;     /* Mute, Demute, Setfilter */
-    case 0x0E: mode = params[0]; r[0] = stat; push(3, r, 1, 0); break;         /* Setmode */
+    case 0x0B: muted = 1; r[0] = stat; push(3, r, 1, 0); break;                 /* Mute */
+    case 0x0C: muted = 0; r[0] = stat; push(3, r, 1, 0); break;                 /* Demute */
+    case 0x0D:                                                                  /* Setfilter */
+        filter_file = params[0]; filter_chan = params[1];
+        r[0] = stat; push(3, r, 1, 0); break;
+    case 0x0E: mode = params[0]; r[0] = stat; push(3, r, 1, 0); break; /* Setmode */
     case 0x0F: r[0] = stat; r[1] = mode; r[2] = 0; r[3] = 0; r[4] = 0; push(3, r, 5, 0); break; /* Getparam */
     case 0x10: push(3, last_header, 8, 0); break;                              /* GetlocL */
     case 0x11: {                                                                /* GetlocP */
@@ -265,7 +321,12 @@ void cdrom_write(uint32_t addr, uint32_t v) {
         }
         schedule();
         break;
-    default: break; /* audio volume registers */
+    case 2 * 4 + 2: vol_pending[0] = b; break;   /* left -> left */
+    case 2 * 4 + 3: vol_pending[1] = b; break;   /* left -> right */
+    case 3 * 4 + 1: vol_pending[2] = b; break;   /* right -> right */
+    case 3 * 4 + 2: vol_pending[3] = b; break;   /* right -> left */
+    case 3 * 4 + 3: if (b & 0x20) memcpy(vol, vol_pending, 4); break; /* apply */
+    default: break;
     }
 }
 
