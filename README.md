@@ -87,7 +87,10 @@ mouse and the right stick aim directly and smoothly (not as button presses); set
 `[options]` (`stick_aim = buttons` restores the d-pad style).
 
 Hold Tab to fast-forward. The game pauses while its window is minimised or in the
-background (`pause_unfocused = false` in the ini to turn that off). Gamepads can be
+background (`pause_unfocused = false` in the ini to turn that off). `hide_logo_shadow = true` (under
+`[options]`) hides the offset copy the game draws behind the Raven's Nest logo when
+entering the garage; the original shows it too (checked against Beetle PSX), so it is
+off by default. An `acrecomp.ini` written by an older build lacks the line; add it. Gamepads can be
 plugged in at any time; `invert_look` and `deadzone` are in the ini.
 
 Status: playable with keyboard and mouse or gamepad: intro movie, menus, pilot name, memory card saves, and

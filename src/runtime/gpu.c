@@ -178,8 +178,18 @@ static void set_texpage(uint32_t w) {
     g.rect_flip_y = (w >> 13) & 1;
 }
 
+/* The Raven's Nest logo (shown when entering the garage) is a 3D model whose
+ * second layer sits behind and below-right of the front one; the game draws it
+ * opaque, so it shows as an offset copy (as on real hardware). This matches
+ * exactly that semi-transparent quad: its palette, texture page and corners. */
+static int is_logo_shadow(void) {
+    return cmd[0] >> 24 == 0x2E && cmd[2] == 0x705460BFu && cmd[4] >> 16 == 0x0085 &&
+           (cmd[4] & 0xFFFF) == 0xBFBF && (cmd[6] & 0xFFFF) == 0x6060 && (cmd[8] & 0xFFFF) == 0xBF60;
+}
+
 static void polygon(void) {
     uint32_t op = cmd[0] >> 24;
+    if (g_hide_logo_shadow && is_logo_shadow()) return;
     int quad = op & 8, shaded = op & 0x10, textured = op & 4;
     int n = quad ? 4 : 3;
     Prim p = {shaded, textured, op & 1, op & 2, g.semi, 0, 0, 0, 0, 0};

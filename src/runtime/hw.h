@@ -123,6 +123,7 @@ uint16_t input_buttons(void);
 void input_gamepad_added(uint32_t id);
 void input_gamepad_removed(uint32_t id);
 extern int g_pause_unfocused;
+extern int g_hide_logo_shadow;
 void input_mouse_buttons(uint32_t sdl_mask);
 void input_mouse_wheel(void);
 

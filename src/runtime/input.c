@@ -47,6 +47,7 @@ extern int g_mouse_invert;
 int aim_active(void);
 void aim_rate(float yaw, float pitch);
 int g_pause_unfocused = 1;
+int g_hide_logo_shadow = 0;
 
 static const char *DEFAULT_INI =
 "# armored-core-recomp controls. Delete this file to get the defaults back.\n"
@@ -85,6 +86,8 @@ static const char *DEFAULT_INI =
 "stick_look_speed = 16\n"
 "# pause the game while its window is minimised or in the background\n"
 "pause_unfocused = true\n"
+"# enhancement: hide the offset copy drawn behind the Raven's Nest logo (the original shows it)\n"
+"hide_logo_shadow = false\n"
 "\n"
 "[mouse]\n"
 "# Click in the window to capture the mouse; Esc releases it. Moving it turns and looks.\n"
@@ -135,6 +138,7 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "proportional")) SDL_strlcpy(proportional_axes, v, sizeof proportional_axes);
         else if (!strcmp(k, "invert_look")) invert_look = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
         else if (!strcmp(k, "pause_unfocused")) g_pause_unfocused = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
+        else if (!strcmp(k, "hide_logo_shadow")) g_hide_logo_shadow = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
         return;
     }
     int b = find_btn(v);
