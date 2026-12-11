@@ -197,8 +197,10 @@ splat calls functions (harmless, never called).
   entry (the allocator pointer at GLOBAL +8) are read back, overlapping ones grouped,
   and each group anchored left / centre / right by its centre's third of the screen.
   The DMA walker publishes the packet address; polygons from those packets are
-  narrowed by 3/4 around their anchor in hi-res pixels (only above 1x). The lock
-  sight is drawn through the GTE (3D), so it is already right. Engine 208 (likely
+  narrowed by 3/4 around their anchor in hi-res pixels (only above 1x). Lines and
+  polylines too: the radar's disc is one textured quad, but its view square and
+  blips are polylines in the same packets (they were left wide and off-centre). The
+  lock sight is drawn through the GTE (3D), so it is already right. Engine 208 (likely
   versus, its HUD routine runs twice) is not handled.
 - Overlay: Dear ImGui (SDL3 + SDL_Renderer backends) in `overlay.cpp`. It edits the
   ini line by line (`input_ini_set`, keeping comments; missing sections are added)
@@ -284,3 +286,6 @@ splat calls functions (harmless, never called).
   when the picture is shrunk (supersampling when the scale exceeds the window).
   Checked: edges smooth, no seams, garage menus intact, save card identical at 8x with
   MSAA; no measurable cost at 3x or 8x.
+  The +0.5 hi-res shift that makes GL's pixel-centre rule match the PS1's is left out
+  with MSAA: with spread sample positions the shifted bottom edge still covered some
+  samples of the next row (a dashed line under the "Now Loading" picture at 4x/AA 4).

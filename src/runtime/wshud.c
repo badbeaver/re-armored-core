@@ -68,8 +68,18 @@ static int packet_box(uint32_t p, uint32_t len, Box *b) {
             ADD(xy);
             ADD((uint32_t)((sx11(xy) + w - 1) & 0x7FF) | ((uint32_t)((sx11(xy >> 16) + h - 1) & 0x7FF) << 16));
         } else if (op >= 0x40 && op < 0x60) {
-            if (op & 8) break;                       /* polyline: not used by the HUD */
             int sh = (op & 0x10) ? 1 : 0;
+            if (op & 8) {                            /* polyline (the radar's view square, blips) */
+                uint32_t j = i + 1;
+                while (j < len) {
+                    uint32_t w = mem_r32(p + 4 + 4 * j);
+                    if (j > i + 1 && (w & 0xF000F000u) == 0x50005000u) { j++; break; }
+                    ADD(w);
+                    j += 1 + (uint32_t)sh;               /* xy, then the next vertex's colour */
+                }
+                i = j;
+                continue;
+            }
             n = sh ? 4 : 3;
             if (i + n > len) break;
             ADD(mem_r32(p + 4 + 4 * (i + 1)));

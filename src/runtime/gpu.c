@@ -435,6 +435,19 @@ static void gl_triangle(const Vtx *a, const Vtx *b, const Vtx *c, const Prim *p)
     glr_triangle(&o[0], &o[1], &o[2], &q);
 }
 
+/* Widescreen HUD: a packet the HUD routines wrote is narrowed by 3/4 around its
+ * element's anchor (see wshud.c). Not at 1x: its 4-pixel letters would lose a
+ * column and become unreadable. */
+static int hud_anchor(int *anchor) {
+    return S > 1 && g_pkt_addr && wshud_anchor(g_pkt_addr, anchor);
+}
+static void hud_narrow(Vtx *v, int anchor) {
+    float x = (float)anchor + (float)(v->x - g.off_x - anchor) * 0.75f + (float)g.off_x;
+    v->x = (int)floorf(x + 0.5f);
+    v->fx = x * (float)S;
+    v->hx = (int)floorf(v->fx + 0.5f);
+}
+
 static void polygon(void) {
     uint32_t op = cmd[0] >> 24;
     if (g_hide_logo_shadow && is_logo_shadow()) return;
@@ -467,16 +480,8 @@ static void polygon(void) {
     }
     if (textured) { p.tpx = g.tp_x; p.tpy = g.tp_y; p.depth = g.depth; p.semi_mode = g.semi; }
     int anchor;
-    if (S > 1 && g_pkt_addr && wshud_anchor(g_pkt_addr, &anchor)) {
-        /* widescreen HUD: narrow by 3/4 around the element's anchor (see wshud.c).
-         * Not at 1x: its 4-pixel letters would lose a column and become unreadable. */
-        for (int k = 0; k < n; k++) {
-            float x = (float)anchor + (float)(v[k].x - g.off_x - anchor) * 0.75f + (float)g.off_x;
-            v[k].x = (int)floorf(x + 0.5f);
-            v[k].fx = x * (float)S;
-            v[k].hx = (int)floorf(v[k].fx + 0.5f);
-        }
-    }
+    if (hud_anchor(&anchor))
+        for (int k = 0; k < n; k++) hud_narrow(&v[k], anchor);
     if (textured && !shaded && p.raw) { /* raw texture ignores colour */ }
     if (textured && !p.raw && !shaded) { for (int k = 1; k < n; k++) set_color(&v[k], cmd[0] & 0xFFFFFF); }
     in_tri = 1;
@@ -494,6 +499,8 @@ static void polygon(void) {
 }
 
 static void line(Vtx a, Vtx b, int shaded, int semi) {
+    int anchor;
+    if (hud_anchor(&anchor)) { hud_narrow(&a, anchor); hud_narrow(&b, anchor); }   /* the radar's square and blips */
     int dx = b.x - a.x, dy = b.y - a.y;
     int steps = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
     if (abs(dx) >= 1024 || abs(dy) >= 512) return;
@@ -624,11 +631,11 @@ static int cmd_words(uint32_t w) {
 /* Debug aid: AC_GPULOG=N logs every GP0 command of video frame N to stderr and
  * saves VRAM to build/vram.bin at its end. */
 uint32_t g_pkt_addr;   /* the linked-list packet being sent (0: none) */
-static int tl_frame, tl_at = -2;
+static int tl_frame, tl_at = -2, tl_n = 1;   /* AC_GPULOG=FRAME[:COUNT] */
 static void exec(void) {
     uint32_t op = cmd[0] >> 24;
-    if (tl_at == -2) { const char *e = getenv("AC_GPULOG"); tl_at = e ? atoi(e) : -1; }
-    if (tl_frame == tl_at) { fprintf(stderr, "[gp0] tp=%d,%d d=%d s=%d tw=%d,%d,%d,%d da=%d,%d-%d,%d off=%d,%d |", g.tp_x, g.tp_y, g.depth, g.semi, g.tw_mask_x, g.tw_mask_y, g.tw_off_x, g.tw_off_y, g.da_x1, g.da_y1, g.da_x2, g.da_y2, g.off_x, g.off_y); for (int k = 0; k < cmd_len; k++) fprintf(stderr, " %08X", cmd[k]); fprintf(stderr, "\n"); }
+    if (tl_at == -2) { const char *e = getenv("AC_GPULOG"); tl_at = e ? atoi(e) : -1; const char *c = e ? strchr(e, ':') : NULL; if (c) tl_n = atoi(c + 1); }
+    if (tl_frame >= tl_at && tl_frame < tl_at + tl_n) { fprintf(stderr, "[gp0] f%d tp", tl_frame); fprintf(stderr, "=%d,%d d=%d s=%d tw=%d,%d,%d,%d da=%d,%d-%d,%d off=%d,%d |", g.tp_x, g.tp_y, g.depth, g.semi, g.tw_mask_x, g.tw_mask_y, g.tw_off_x, g.tw_off_y, g.da_x1, g.da_y1, g.da_x2, g.da_y2, g.off_x, g.off_y); for (int k = 0; k < cmd_len; k++) fprintf(stderr, " %08X", cmd[k]); fprintf(stderr, "\n"); }
     if (op >= 0x20 && op < 0x40) { polygon(); return; }
     if (op >= 0x40 && op < 0x60) {
         Vtx a = vtx_xy(cmd[1]), b;
@@ -701,6 +708,7 @@ void gpu_gp0(uint32_t w) {
         if ((w & 0xF000F000u) == 0x50005000u && cmd_len >= 2) { polyline = 0; cmd_len = 0; return; }
         cmd[cmd_len++] = w;
         if (cmd_len == (shaded ? 4 : 3)) {
+            if (tl_frame >= tl_at && tl_frame < tl_at + tl_n) { fprintf(stderr, "[gp0] f%d polyline @%06X |", tl_frame, g_pkt_addr); for (int k = 0; k < cmd_len; k++) fprintf(stderr, " %08X", cmd[k]); fprintf(stderr, "\n"); }
             Vtx a = vtx_xy(cmd[1]), b = vtx_xy(cmd[cmd_len - 1]);
             uint32_t cb = shaded ? cmd[2] : cmd[0];
             set_color(&a, cmd[0]);

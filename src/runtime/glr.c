@@ -483,8 +483,12 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
     GV *o = reserve(3);
     const GlrVtx *vs[3] = {a, b, c};
     for (int i = 0; i < 3; i++) {
-        /* +0.5: the PS1 samples pixel x at x, GL at its centre x + 0.5 */
-        o[i].x = vs[i]->fx + 0.5f; o[i].y = vs[i]->fy + 0.5f;
+        /* +0.5: the PS1 samples pixel x at x, GL at its centre x + 0.5. Not with
+         * MSAA: its samples are spread over the pixel, so a shifted edge would
+         * cover part of the row or column past it (seen as stray texels under
+         * the loading screen's picture); there edges stay on pixel boundaries. */
+        float sh = samples > 1 ? 0.0f : 0.5f;
+        o[i].x = vs[i]->fx + sh; o[i].y = vs[i]->fy + sh;
         o[i].u = (float)vs[i]->u; o[i].v = (float)vs[i]->v;
         o[i].r = (uint8_t)vs[i]->r; o[i].g = (uint8_t)vs[i]->g; o[i].b = (uint8_t)vs[i]->b; o[i].a = 255;
         o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags;

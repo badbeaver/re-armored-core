@@ -58,8 +58,9 @@ prints every game store to that address with the function that made it.
 Two more environment variables help testing: `AC_AUTOAIM=1` keeps the player facing
 the enemy, so a script holding fire wins the first mission and reaches the garage
 (about frame 6300 with the README's press sequence; `tools/save_test.sh OUTDIR [options]`
-plays mission 1, saves in the garage and checks the card), and `AC_GPULOG=N` logs every GPU
-command of video frame N to stderr and saves VRAM to `build/vram.bin`. `AC_PERF=1` prints the
+plays mission 1, saves in the garage and checks the card), and `AC_GPULOG=N[:COUNT]` logs every GPU
+command of video frames N to N+COUNT-1 to stderr and saves VRAM to `build/vram.bin` at frame N.
+`AC_WS_FROM=N` turns widescreen on only from frame N, to compare one game state both ways. `AC_PERF=1` prints the
 emulation time per frame (every 100 frames), and `AC_OVERLAY_SHOT=FRAME[:TAB]` (window mode)
 opens the settings overlay at FRAME on tab 0-4 (-1: just the game picture), saves the window to
 `build/overlay.bmp` and exits.
