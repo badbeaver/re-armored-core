@@ -20,7 +20,8 @@
    deltas and right-stick input directly; widescreen via projection changes.
 
 ## Milestones
-- [ ] M0: disc extraction ✅, EXE identified ✅, overlays mapped ✅, function split builds
+- [x] M0: disc extraction, EXE identified, overlays mapped, function split rebuilds byte for byte
+  (main exe: 589 functions; engine 205: 1081 functions)
 - [ ] M1: recompiler emits C for the main EXE that compiles
 - [ ] M2: boots to title screen (software renderer is fine)
 - [ ] M3: in-mission gameplay, audio, saves (memory card to file)
@@ -38,3 +39,10 @@
   Overlays mapped: see [overlays.md](overlays.md). All code lives in `GG/COM/FDAT.T`:
   four engine overlays at `0x8004B418` and about 50 scene modules at `0x801C5208`.
 - Audio: XA streams in `GG/BGM`; FMVs are `.STR` in `GG/STR`.
+
+## Function split (M0 done)
+`config/main.yaml` and `config/engine205.yaml` drive splat. Reassembling the output
+with GNU as/ld (in WSL) gives files identical to the originals (SHA-1 checked),
+so function boundaries, jump tables and data/code layout are correct.
+- Engine 205 layout: `0x0000` pointer tables, `0x29D0`-`0x6C000` code, `0x6C000`- data.
+- The main exe calls into the engine at `80099A08`, `800B6020`, `800B6908`, `800B6B0C`.

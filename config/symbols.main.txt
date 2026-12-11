@@ -1,0 +1,1 @@
+// Known symbols (name = address;). Shared by main and overlays.
