@@ -12,3 +12,15 @@ player ov208 80077C70
 look ov206 80079A30 80041828
 look ov207 80078338 *8003A358+220
 look ov208 80078158 *8003A358+220
+# lod: the two routines that draw an object's parts take a model base on the stack
+#      (GLOBAL = its offset from the caller's sp): 0 = the detailed models, or the
+#      part count (x2) = the cut-down set, which the caller picks for objects more
+#      than 0x1000 from the camera on any axis (ov206 8005E708, ov207 8005E0F0,
+#      ov208 8005D8A4). The near-path callers always pass 0. With full_detail on,
+#      aim.c sets it to 0.
+lod ov206 800591C4 14
+lod ov206 800660AC 18
+lod ov207 80058BAC 14
+lod ov207 80065544 18
+lod ov208 80058360 14
+lod ov208 80065380 18

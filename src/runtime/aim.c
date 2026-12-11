@@ -77,6 +77,10 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         }
         break;
     }
+    case HOOK_LOD:
+        /* full_detail: always the detailed models (base 0), never the distant set */
+        if (g_full_detail) mem_w32(c->r[29] + addr, 0);
+        break;
     case HOOK_LOOK: {
         int d = take(&pend_pitch);
         if (d) {

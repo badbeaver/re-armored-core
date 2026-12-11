@@ -62,7 +62,7 @@ command of video frame N to stderr and saves VRAM to `build/vram.bin`. `AC_PERF=
 emulation time per frame (every 100 frames), and `AC_OVERLAY_SHOT=FRAME[:TAB]` (window mode)
 opens the settings overlay at FRAME on tab 0-4, saves the window to `build/overlay.bmp` and exits.
 `--scale N` sets the internal resolution (headless runs default to 1, the original picture)
-and `--widescreen` turns on the 16:9 hack.
+`--widescreen` turns on the 16:9 hack, and `--full-detail 0` gives the original distant models.
 
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
 for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps repeating.
@@ -87,6 +87,10 @@ Graphics (`[graphics]` in the ini):
   HUD is stretched, and objects at the edges can appear late because the game culls
   them for a 4:3 view. Menus, the garage and the pause screen stay 4:3 (their boxes
   are drawn with the same projection and would not line up with their text).
+- `full_detail` (default on): the original swaps objects that are far from the camera
+  (enemy ACs, for one) for cut-down models with fewer parts; this keeps the detailed
+  models at any distance. Gameplay is unaffected (a scripted mission gives a
+  byte-identical save).
 - `fullscreen`, also F11 or Alt+Enter.
 
 ## Controls

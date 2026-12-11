@@ -172,3 +172,16 @@ splat calls functions (harmless, never called).
   and reloads the bindings; tested in `input_test`.
 - Not done: a GPU-API renderer (texture filtering, PGXP-style sub-pixel vertices).
   The game's GTE output is integer pixels, so wobble remains at any scale.
+
+## Distant detail notes
+
+- Objects are drawn part by part by ov206 800591C4 / 800660AC (ov207 80058BAC /
+  80065544, ov208 80058360 / 80065380), which take a model base on the stack
+  (sp+0x14 / sp+0x18). The caller (ov206 8005E584) passes 0 when the object is
+  within 0x1000 of the camera on every axis; otherwise, if the object's model table
+  has a cut-down set (flags at table +4: bit 2 = has one, bit 1 = second set), the
+  part count (x2). Engine 208 always uses count x2 there. Found by profiling GTE
+  projections per caller, disabling candidate functions one at a time, and logging
+  the drawer's arguments against the player-enemy distance (switch at about 5000).
+- `lod` hooks zero the base when full_detail is on.
+- Only mission 1 (engine 206) was tested; 207/208 use the same code layout.

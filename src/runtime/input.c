@@ -53,6 +53,7 @@ int g_linear_filter = 1;     /* smooth scaling to the window */
 int g_widescreen = 0;        /* 16:9 hack (GTE projection narrowed) */
 int g_fullscreen = 0;
 int g_ws_now = 0;
+int g_full_detail = 1;
 
 static const char *DEFAULT_INI =
 "# armored-core-recomp controls. Delete this file to get the defaults back.\n"
@@ -102,6 +103,8 @@ static const char *DEFAULT_INI =
 "# 16:9 hack in missions: 3D is drawn narrower and the picture shown wider (the HUD stretches);\n"
 "# menus and the garage stay 4:3\n"
 "widescreen = false\n"
+"# detailed models for distant objects too (the original swaps in cut-down ones)\n"
+"full_detail = true\n"
 "# F11 or Alt+Enter toggles\n"
 "fullscreen = false\n"
 "\n"
@@ -152,6 +155,7 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "filter")) g_linear_filter = SDL_strcasecmp(v, "nearest") != 0;
         else if (!strcmp(k, "widescreen")) g_widescreen = on;
         else if (!strcmp(k, "fullscreen")) g_fullscreen = on;
+        else if (!strcmp(k, "full_detail")) g_full_detail = on;
         else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
         return;
     }
