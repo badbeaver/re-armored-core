@@ -9,7 +9,7 @@
 #include <string.h>
 
 extern "C" {
-extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer, g_antialias;
+extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer, g_antialias, g_skip_intros;
 void host_reshow(void);
 void gpu_set_scale(int scale);
 int gpu_scale(void);
@@ -258,6 +258,8 @@ static void tab_gamepad(void) {
 
 static void tab_general(void) {
     checkbox("Pause when the window is in the background", "options", "pause_unfocused", true, nullptr);
+    checkbox("Skip intros", "options", "skip_intros", true,
+             "After the language menu, go straight to the title screen\n(no Sony and From Software logos, no opening movie).\nTakes effect at the next start.");
     ImGui::Spacing();
     ImGui::TextDisabled("Settings file: %s", input_ini_path());
     ImGui::TextDisabled("Delete it to get the defaults back.");

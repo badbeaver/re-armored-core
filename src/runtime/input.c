@@ -69,6 +69,7 @@ int g_subpixel = 1;
 int g_gpu_renderer = 1;      /* hi-res picture drawn by the graphics card (else by the CPU) */
 int g_antialias = 4;         /* MSAA samples (graphics card renderer), 0 = off */
 int g_double_sided = 1;
+int g_skip_intros = 1;
 
 /* [menu_keys] defaults; also appended to an older settings file without them */
 #define MENU_KEYS_INI \
@@ -120,6 +121,8 @@ MENU_KEYS_INI
 "stick_look_speed = 16\n"
 "# pause the game while its window is minimised or in the background\n"
 "pause_unfocused = true\n"
+"# go from the language menu straight to the title screen (no logos or opening movie)\n"
+"skip_intros = true\n"
 "# enhancement: hide the offset copy drawn behind the Raven's Nest logo (the original shows it)\n"
 "hide_logo_shadow = false\n"
 "\n"
@@ -222,6 +225,7 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "proportional")) SDL_strlcpy(proportional_axes, v, sizeof proportional_axes);
         else if (!strcmp(k, "invert_look")) invert_look = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
         else if (!strcmp(k, "pause_unfocused")) g_pause_unfocused = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
+        else if (!strcmp(k, "skip_intros")) g_skip_intros = truthy(v);
         else if (!strcmp(k, "hide_logo_shadow")) g_hide_logo_shadow = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
         return;
     }
@@ -430,7 +434,7 @@ void input_reload(void) {
     memcpy(menu_mouse_btn, menu_mouse_default, sizeof menu_mouse_btn);
     menu_wheel = 1;
     SDL_strlcpy(proportional_axes, "rightx righty", sizeof proportional_axes);
-    g_mouse_sens = 1.0f; g_mouse_invert = 0; g_pause_unfocused = 1; g_hide_logo_shadow = 0;
+    g_mouse_sens = 1.0f; g_mouse_invert = 0; g_pause_unfocused = 1; g_hide_logo_shadow = 0; g_skip_intros = 1;
     if (ini_file[0]) input_init(ini_file);
 }
 

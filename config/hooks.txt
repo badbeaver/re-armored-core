@@ -54,3 +54,10 @@ nocull ov208 800659DC
 music ov206 8004DFEC
 music ov207 8004E208
 music ov208 8004E0EC
+
+# intro: creates the title sequence (ov205). a0 = 0: logos (Sony, From Software), a
+#      250-frame wait, the opening movie, then the title screen; a0 != 0 goes straight
+#      to the title (the game uses that when returning to it). With skip_intros on,
+#      aim.c passes 1 the first time after boot; later calls (e.g. after the ending)
+#      are left alone.
+intro ov205 800A1E54

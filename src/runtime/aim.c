@@ -90,6 +90,12 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         gte_far_object(mem_r32(c->r[29] + addr) != 0);
         if (g_full_detail) mem_w32(c->r[29] + addr, 0);
         break;
+    case HOOK_INTRO: {
+        /* skip_intros: the first title sequence after boot starts at the title screen */
+        static int seen;
+        if (!seen++ && g_skip_intros && c->r[4] == 0) c->r[4] = 1;
+        break;
+    }
     case HOOK_MUSIC: {
         /* PAL fix for the music restart deadline (see config/hooks.txt) */
         static uint32_t seen;

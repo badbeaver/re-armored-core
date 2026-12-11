@@ -30,7 +30,14 @@
 - [x] M6: upscaled renderer, widescreen, settings overlay
 - [x] M7: GPU (OpenGL 3.3) renderer for the hi-res copy and presenting (see M7 notes)
 - [x] Anti-aliasing on the GPU renderer (MSAA, area-averaged shrinking; see M7 notes)
-- [ ] Option to skip the intros (logos and opening movie) straight to the title screen
+- [x] Option to skip the intros (logos and opening movie) straight to the title screen
+  The title sequence is created by ov205 func_800A1E54(a0): a0 = 0 runs the logos, a
+  250-frame wait and the opening movie (func_800A3610 plays movie n from the table at
+  800BE980: ACOPA, DEMOPLAY, ACOPB, ACED1-5, STAFF) before the title; a0 = 1 (used when
+  returning to the title) starts at "Push Start Button". HOOK_INTRO turns the first call
+  after boot into a0 = 1. The piracy notice and the language menu stay (they come first
+  and the language menu sets the text). `skip_intros = true` by default; headless runs
+  default to off. Checked: tools/save_test.sh gives the same card with and without it.
 - [x] Separate menu controls for keyboard and mouse (outside missions = no AC update for
   10 frames, as for widescreen; Enter = cross+start, checked harmless through the whole
   menu/garage/save script): today menus use the pad mapping, so
@@ -250,7 +257,8 @@ splat calls functions (harmless, never called).
 - Checked: mission + garage save at 4x, every 100th frame: menus and briefing identical,
   mission frames 0.00% of pixels off by more than 24/255; the garage title glow (a
   feedback effect) drifts a little (0.13%) from blend rounding. Save card identical
-  across 1x, software 4x and GPU 4x. Speed at 8x in the fight: ~2 ms/frame vs ~15.
+  across 1x, software 4x and GPU 4x (re-checked with tools/save_test.sh: above 1x the
+  mission ends ~1000 frames sooner, so the garage presses need GARAGE_SHIFT=-1000). Speed at 8x in the fight: ~2 ms/frame vs ~15.
 - Anti-aliasing: the hi-res target is a multisampled renderbuffer (2/4/8 samples,
   default 4; capped by GL_MAX_SAMPLES and 512 MB), resolved into the shown texture
   once per frame (only the displayed region). Fills (scissored clears), uploads and

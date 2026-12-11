@@ -57,7 +57,8 @@ For finding game variables: `--ramdump F:FILE` (save RAM at frame F), `--aim F:D
 prints every game store to that address with the function that made it.
 Two more environment variables help testing: `AC_AUTOAIM=1` keeps the player facing
 the enemy, so a script holding fire wins the first mission and reaches the garage
-(about frame 6300 with the README's press sequence), and `AC_GPULOG=N` logs every GPU
+(about frame 6300 with the README's press sequence; `tools/save_test.sh OUTDIR [options]`
+plays mission 1, saves in the garage and checks the card), and `AC_GPULOG=N` logs every GPU
 command of video frame N to stderr and saves VRAM to `build/vram.bin`. `AC_PERF=1` prints the
 emulation time per frame (every 100 frames), and `AC_OVERLAY_SHOT=FRAME[:TAB]` (window mode)
 opens the settings overlay at FRAME on tab 0-4 (-1: just the game picture), saves the window to
@@ -65,6 +66,8 @@ opens the settings overlay at FRAME on tab 0-4 (-1: just the game picture), save
 `--scale N` sets the internal resolution (headless runs default to 1, the original picture),
 `--renderer gpu|software` who draws it above 1x (headless GPU runs open a hidden window),
 `--antialias N` the MSAA samples (0 = off),
+`--skip-intros 0|1` overrides `skip_intros` (headless runs default to 0, since test scripts
+are timed for the full intro),
 `--widescreen` turns on the 16:9 hack, and `--full-detail 0` gives the original distant models.
 
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
@@ -147,7 +150,9 @@ Esc). Gamepad controls are the same everywhere. Older settings files get the
 `[menu_keys]` defaults added on first start.
 
 Hold Tab to fast-forward. The game pauses while its window is minimised or in the
-background (`pause_unfocused = false` in the ini to turn that off). `hide_logo_shadow = true` (under
+background (`pause_unfocused = false` in the ini to turn that off). The game boots from the
+language menu straight to the title screen, skipping the Sony and From Software logos and the
+opening movie (`skip_intros = false` under `[options]`, or the General tab, brings them back). `hide_logo_shadow = true` (under
 `[options]`) hides the offset copy the game draws behind the Raven's Nest logo when
 entering the garage; the original shows it too (checked against Beetle PSX), so it is
 off by default. Gamepads can be

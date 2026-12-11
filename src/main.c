@@ -37,7 +37,7 @@ void memcard_init(const char *dir);
 void host_audio_close(void);
 
 extern int g_headless, g_frame_limit, g_trace;
-extern int g_render_scale, g_widescreen, g_full_detail, g_subpixel, g_double_sided, g_gpu_renderer, g_antialias;
+extern int g_render_scale, g_widescreen, g_full_detail, g_subpixel, g_double_sided, g_gpu_renderer, g_antialias, g_skip_intros;
 void host_video_init(void);
 void gpu_set_scale(int scale);
 extern const char *g_dump_path;
@@ -52,7 +52,7 @@ int host_add_aim(const char *spec);
 
 int main(int argc, char **argv) {
     const char *exe = NULL, *cue = NULL, *saves_dir = "saves", *config = "acrecomp.ini";
-    int smoke = 0, cli_scale = 0, cli_widescreen = -1, cli_detail = -1, cli_subpixel = -1, cli_double = -1, cli_renderer = -1, cli_aa = -1;
+    int smoke = 0, cli_scale = 0, cli_widescreen = -1, cli_detail = -1, cli_subpixel = -1, cli_double = -1, cli_renderer = -1, cli_aa = -1, cli_skip = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--smoke")) smoke = 1;
         else if (!strcmp(argv[i], "--boot") && i + 1 < argc) exe = argv[++i];
@@ -83,6 +83,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--full-detail") && i + 1 < argc) cli_detail = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--subpixel") && i + 1 < argc) cli_subpixel = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--double-sided") && i + 1 < argc) cli_double = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--skip-intros") && i + 1 < argc) cli_skip = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--antialias") && i + 1 < argc) cli_aa = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--renderer") && i + 1 < argc) { i++; cli_renderer = !strcmp(argv[i], "gpu"); }
     }
@@ -114,6 +115,8 @@ int main(int argc, char **argv) {
         if (cli_double >= 0) g_double_sided = cli_double;
         if (cli_renderer >= 0) g_gpu_renderer = cli_renderer;
         if (cli_aa >= 0) g_antialias = cli_aa;
+        if (cli_skip >= 0) g_skip_intros = cli_skip;
+        else if (g_headless) g_skip_intros = 0;   /* test scripts are timed for the full intro */
         /* the window (and OpenGL); headless runs only need it to draw above 1x on the graphics card */
         if (!g_headless || (g_gpu_renderer && g_render_scale > 1)) {
             if (g_headless && !SDL_InitSubSystem(SDL_INIT_VIDEO)) { SDL_Log("no video: %s", SDL_GetError()); return 1; }
