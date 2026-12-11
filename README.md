@@ -47,16 +47,36 @@ Options: `--headless` (no window), `--frames N` (stop after N frames), `--dump F
 (save the last frame), `--shots N` (with `--dump`, also save every Nth frame),
 `--press F:BUTTON` (scripted input for headless tests, e.g. `--press 320:cross`),
 `--turbo` (don't limit to 50 fps), `--saves DIR` (memory card folder, default `saves`),
-`--wav FILE` (record the audio, also headless), `--mute`, `--trace` (log hardware and
-BIOS activity to stderr), `--trace-from N` (start tracing at frame N).
+`--wav FILE` (record the audio, also headless), `--mute`, `--config FILE` (controls,
+default `acrecomp.ini`), `--stall N` (headless: stop if the picture is unchanged for N frames
+after the last `--press`, default 500, 0 = off), `--trace` (log hardware and BIOS activity
+to stderr), `--trace-from N` (start tracing at frame N). `--press F:BUTTON:N` holds for N frames.
+
+Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
+for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps repeating.
 
 Memory cards are 128 KB raw `.mcd` images (`saves/card1.mcd`, created blank on first
 run; put a `card2.mcd` next to it to use slot 2). They work in other emulators too.
 
-Keyboard (temporary, until gamepad support): arrows, Enter = Start, Backspace = Select,
-S = Cross, D = Circle, A = Square, W = Triangle, Q/E = L1/R1, 1/3 = L2/R2.
-Hold Tab to fast-forward.
+## Controls
+Rebind everything in `acrecomp.ini` (written with the defaults on first run).
 
-Status: playable with keyboard: intro movie, menus, pilot name, memory card saves, and
+| Action | Keyboard | Gamepad |
+|---|---|---|
+| Move forward/back | W/S or Up/Down | left stick, d-pad |
+| Strafe (L1/R1) | A/D | left stick left/right |
+| Turn | Q/E or Left/Right | right stick left/right (proportional) |
+| Look up/down (L2/R2) | R/F | right stick up/down (proportional) |
+| Boost (Cross) | Space | A, LB |
+| Right weapon (Square) | J | X, RT |
+| Left weapon (Triangle) | K | Y, LT |
+| Switch weapon (Circle) | L | B, RB |
+| Start / Select | Enter / Backspace | Start / Back |
+
+Hold Tab to fast-forward. The game pauses while its window is minimised or in the
+background (`pause_unfocused = false` in the ini to turn that off). Gamepads can be
+plugged in at any time; `invert_look` and `deadzone` are in the ini.
+
+Status: playable with keyboard or gamepad: intro movie, menus, pilot name, memory card saves, and
 missions with full sound (SPU effects, reverb, XA music). Software renderer at the original
 resolution. See [docs/PLAN.md](docs/PLAN.md).

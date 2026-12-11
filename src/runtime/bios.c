@@ -423,6 +423,7 @@ static void call_c0(Cpu *c, uint32_t n) {
 void bios_call(Cpu *c, uint32_t table) {
     uint32_t n = c->r[9] & 0xFF;
     TRACE("[bios] %02X:%02X a0=%08X a1=%08X ra=%08X\n", table, n, A0, A1, c->r[31]);
+    diag_bios(table, n, c->r[31]);
     if (table == 0xA0) call_a0(c, n);
     else if (table == 0xB0) call_b0(c, n);
     else call_c0(c, n);

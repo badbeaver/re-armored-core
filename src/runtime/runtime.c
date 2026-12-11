@@ -50,6 +50,11 @@ static void identify(Slot *s) {
     s->current = found;
 }
 
+void overlay_report(void) {
+    for (size_t i = 0; i < NSLOTS; i++)
+        fprintf(stderr, "  %s slot: %s\n", slots[i].name, slots[i].current ? slots[i].current->name : "(none identified)");
+}
+
 static RecompFunc find_in(const RecompModule *m, uint32_t addr) {
     unsigned lo = 0, hi = *m->count;
     while (lo < hi) {
@@ -87,6 +92,7 @@ void recomp_call(Cpu *c, uint32_t addr) {
     if (a == 0xA0 || a == 0xB0 || a == 0xC0) { bios_call(c, a); return; }
     if (addr == 0) return; /* return address 0 marks the end of a runtime-made call */
     if (bios_fake_call(c, addr)) return;
+    diag_call(addr, c->r[31]);
     RecompFunc f = lookup(addr);
     if (!f) {
         fprintf(stderr, "[recomp] call to unknown address %08X (ra=%08X)\n", addr, c->r[31]);

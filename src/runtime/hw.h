@@ -106,6 +106,24 @@ void gte_reset(Cpu *c);
 /* Overlays. */
 void overlay_ram_written(uint32_t addr, uint32_t len);
 
+/* Diagnostics (diag.c). */
+extern int g_headless, g_stall_frames;
+void diag_bios(uint32_t table, uint32_t n, uint32_t ra);
+void diag_call(uint32_t addr, uint32_t ra);
+void diag_report(const char *reason, int frame);
+void diag_frame(const uint32_t *rgba, int n_pixels, int frame, int quiet_from);
+void diag_tick(int frame);
+void diag_pause(int paused);
+void diag_start_watchdog(void);
+void host_save_shot_now(void);
+
+/* Input (input.c). */
+void input_init(const char *ini_path);
+uint16_t input_buttons(void);
+void input_gamepad_added(uint32_t id);
+void input_gamepad_removed(uint32_t id);
+extern int g_pause_unfocused;
+
 /* Host. */
 int host_poll(void);                /* returns nonzero when the user closed the window */
 

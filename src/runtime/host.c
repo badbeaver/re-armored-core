@@ -64,18 +64,23 @@ void host_audio_push(const int16_t *stereo, int frames) {
     }
 }
 
-/* Scripted input for headless tests: --press FRAME:BUTTON holds BUTTON for 6 frames. */
-#define MAX_PRESSES 64
-static struct { int frame; int bit; } presses[MAX_PRESSES];
+/* Scripted input for headless tests: --press FRAME:BUTTON[:N] holds BUTTON for N frames (default 6). */
+#define MAX_PRESSES 256
+static struct { int frame; int bit; int len; } presses[MAX_PRESSES];
 static int n_presses;
+static int quiet_from;       /* first frame after the last scripted press */
 
 int host_add_press(const char *spec) {
     static const char *names[16] = {"select", "l3", "r3", "start", "up", "right", "down", "left",
                                     "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"};
-    int frame; char name[16];
-    if (n_presses >= MAX_PRESSES || sscanf(spec, "%d:%15s", &frame, name) != 2) return 0;
+    int frame, len = 6; char name[16];
+    if (n_presses >= MAX_PRESSES || sscanf(spec, "%d:%15[a-z0-9]:%d", &frame, name, &len) < 2) return 0;
     for (int b = 0; b < 16; b++)
-        if (!strcmp(name, names[b])) { presses[n_presses].frame = frame; presses[n_presses].bit = b; n_presses++; return 1; }
+        if (!strcmp(name, names[b])) {
+            presses[n_presses].frame = frame; presses[n_presses].bit = b; presses[n_presses].len = len; n_presses++;
+            if (frame + len > quiet_from) quiet_from = frame + len;
+            return 1;
+        }
     return 0;
 }
 
@@ -103,6 +108,8 @@ static void save_bmp(const char *path) {
 static void dump_bmp(void) {
     if (g_dump_path) save_bmp(g_dump_path);
 }
+
+void host_save_shot_now(void) { dump_bmp(); }
 
 /* rows[j]: VRAM line shown on output line j, or -1 for black. Output columns
  * [x_skip, x_skip + x_count) show VRAM from column x; the rest are black. */
@@ -134,6 +141,8 @@ void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip,
     frame_count++;
     if (g_trace_from && frame_count == g_trace_from) g_trace = 1;
     TRACE("[frame] %d\n", frame_count);
+    diag_tick(frame_count);
+    diag_frame(frame_rgba, w * h, frame_count, quiet_from);
     if (!g_headless) {
         ensure_window(w, h);
         SDL_SetRenderLogicalPresentation(ren, w, h > 256 ? h / 2 : h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
@@ -168,38 +177,50 @@ void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip,
     }
 }
 
-int host_poll(void) {
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_EVENT_QUIT) { dump_bmp(); return 1; }
+static int paused;
+
+static void set_paused(int on) {
+    if (on == paused) return;
+    paused = on;
+    diag_pause(on);
+    if (astream) { if (on) SDL_PauseAudioStreamDevice(astream); else SDL_ResumeAudioStreamDevice(astream); }
+    if (win) SDL_SetWindowTitle(win, on ? "armored-core-recomp (paused)" : "armored-core-recomp");
+}
+
+static int handle(const SDL_Event *e) {
+    switch (e->type) {
+    case SDL_EVENT_QUIT: dump_bmp(); return 1;
+    case SDL_EVENT_GAMEPAD_ADDED: input_gamepad_added(e->gdevice.which); break;
+    case SDL_EVENT_GAMEPAD_REMOVED: input_gamepad_removed(e->gdevice.which); break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST: case SDL_EVENT_WINDOW_MINIMIZED:
+        if (g_pause_unfocused && !g_headless) set_paused(1);
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED: case SDL_EVENT_WINDOW_RESTORED:
+        set_paused(0);
+        break;
     }
     return 0;
 }
 
-/* Keyboard to PS1 digital pad (active-low bits). Gamepad and remapping come in M4. */
+/* Called once per frame. While paused (window in the background), blocks here
+ * without using the CPU; emulated time simply stops. */
+int host_poll(void) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) if (handle(&e)) return 1;
+    while (paused) {
+        if (!SDL_WaitEvent(&e)) break;
+        if (handle(&e)) return 1;
+    }
+    return 0;
+}
+
+/* Pad 1 (active-low bits): scripted presses plus keyboard and gamepads (input.c). */
 uint16_t host_pad_buttons(int port) {
     if (port != 0) return 0xFFFF;
     uint16_t scripted = 0xFFFF;
     for (int i = 0; i < n_presses; i++)
-        if (frame_count >= presses[i].frame && frame_count < presses[i].frame + 6)
+        if (frame_count >= presses[i].frame && frame_count < presses[i].frame + presses[i].len)
             scripted &= (uint16_t)~(1u << presses[i].bit);
     if (g_headless) return scripted;
-    const bool *k = SDL_GetKeyboardState(NULL);
-    static const struct { SDL_Scancode key; int bit; } map[] = {
-        {SDL_SCANCODE_BACKSPACE, 0},  /* Select */
-        {SDL_SCANCODE_RETURN, 3},     /* Start */
-        {SDL_SCANCODE_UP, 4}, {SDL_SCANCODE_RIGHT, 5}, {SDL_SCANCODE_DOWN, 6}, {SDL_SCANCODE_LEFT, 7},
-        {SDL_SCANCODE_Q, 10},         /* L1 */
-        {SDL_SCANCODE_E, 11},         /* R1 */
-        {SDL_SCANCODE_1, 8},          /* L2 */
-        {SDL_SCANCODE_3, 9},          /* R2 */
-        {SDL_SCANCODE_W, 12},         /* Triangle */
-        {SDL_SCANCODE_D, 13},         /* Circle */
-        {SDL_SCANCODE_S, 14},         /* Cross */
-        {SDL_SCANCODE_A, 15},         /* Square */
-    };
-    uint16_t b = scripted;
-    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
-        if (k[map[i].key]) b &= (uint16_t)~(1u << map[i].bit);
-    return b;
+    return scripted & input_buttons();
 }

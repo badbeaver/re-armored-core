@@ -25,7 +25,7 @@
 - [x] M1: recompiler emits C for the main EXE (and engine 205) that compiles, links and runs
 - [x] M2: boots to title screen (software renderer is fine). Intro movie, title and menus work.
 - [x] M3: in-mission gameplay, audio, saves (memory card to file)
-- [ ] M4: SDL3 gamepad with both sticks, rebindable controls
+- [x] M4: SDL3 gamepad with both sticks, rebindable controls
 - [ ] M5: mouse + keyboard aim
 - [ ] M6: hardware renderer, upscaling, widescreen
 
@@ -112,3 +112,18 @@ splat calls functions (harmless, never called).
   as on a TV. The title screen uses 13h-103h, so its top 16 lines are cut as on hardware.
 - Failing the Raven test (first mission) ends in game over and returns to the title,
   as expected. The garage is reached by passing it.
+
+## M4 notes
+
+- The game reads a digital pad only (pad type A: Up/Down move, Left/Right turn,
+  L1/R1 strafe, L2/R2 look, Cross boost, Square/Triangle right/left weapon, Circle
+  switch weapon; found by holding each button in the first mission).
+- `input.c`: keyboard and SDL3 gamepads (hot-plug) mapped through `acrecomp.ini`.
+  Sticks become d-pad/shoulder presses; axes listed as `proportional` are pulsed for a
+  share of frames equal to the deflection, which the game turns into proportional
+  turning/looking (checked: a 50% pulse turns about half as far).
+- `tests/input_test.c` checks the mapping with an SDL virtual gamepad.
+- Pause while unfocused/minimised (blocks in the frame loop, audio paused).
+- `diag.c`: stall detection for headless runs and a watchdog for frozen frames.
+- True analog aim (mouse, sticks without pulsing) needs hooking the game's own
+  camera/turn code: that is M5.
