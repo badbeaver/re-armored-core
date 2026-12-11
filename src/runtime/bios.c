@@ -202,7 +202,30 @@ static uint32_t pad_buf[2], pad_len[2];
 static int pad_started;
 uint16_t host_pad_buttons(int port);   /* active-low PS1 button bits, 0xFFFF = nothing pressed */
 
+/* Events posted by devices (memory card) are delivered a few frames later. */
+#define MAX_POSTED 16
+static struct { uint32_t cls, spec; int frames; } posted[MAX_POSTED];
+static int n_posted;
+
+void bios_post_event(uint32_t cls, uint32_t spec, int delay_frames) {
+    if (n_posted == MAX_POSTED) return;
+    posted[n_posted].cls = cls; posted[n_posted].spec = spec; posted[n_posted].frames = delay_frames;
+    n_posted++;
+}
+
+static void deliver_posted(void) {
+    for (int i = 0; i < n_posted;) {
+        if (--posted[i].frames > 0) { i++; continue; }
+        uint32_t cls = posted[i].cls, spec = posted[i].spec;
+        memmove(&posted[i], &posted[i + 1], sizeof posted[0] * (size_t)(n_posted - i - 1));
+        n_posted--;
+        TRACE("[bios] deliver %08X:%04X\n", cls, spec);
+        deliver_event(g_cpu, cls, spec);
+    }
+}
+
 void bios_vblank(void) {
+    deliver_posted();
     if (!pad_started) return;
     for (int p = 0; p < 2; p++) {
         if (!pad_buf[p] || pad_len[p] < 4) continue;
@@ -249,6 +272,8 @@ static void unimpl(Cpu *c, uint32_t t, uint32_t n) {
     V0 = 0;
 }
 
+static uint32_t rand_seed = 1;
+
 static void call_a0(Cpu *c, uint32_t n) {
     switch (n) {
     case 0x13: { /* setjmp */
@@ -275,7 +300,8 @@ static void call_a0(Cpu *c, uint32_t n) {
         else for (uint32_t i = A2; i; i--) mem_w8(A0 + i - 1, mem_r8(A1 + i - 1));
         V0 = A0; break;
     case 0x2D: { int r = 0; for (uint32_t i = 0; i < A2 && !r; i++) r = (int)mem_r8(A0 + i) - (int)mem_r8(A1 + i); V0 = (uint32_t)r; break; } /* memcmp */
-    case 0x2F: { static uint32_t seed = 1; seed = seed * 1103515245u + 12345u; V0 = (seed >> 16) & 0x7FFF; break; } /* rand */
+    case 0x2F: rand_seed = rand_seed * 1103515245u + 12345u; V0 = (rand_seed >> 16) & 0x7FFF; break; /* rand */
+    case 0x30: rand_seed = A0; break; /* srand */
     case 0x33: V0 = heap_alloc(A0); break; /* malloc */
     case 0x34: heap_free(A0); break; /* free */
     case 0x37: { uint32_t n2 = A0 * A1; V0 = heap_alloc(n2); for (uint32_t i = 0; V0 && i < n2; i++) mem_w8(V0 + i, 0); break; } /* calloc */
@@ -288,6 +314,8 @@ static void call_a0(Cpu *c, uint32_t n) {
     case 0x4D: V0 = gpu_read(0x1F801814); break; /* GetGPUStatus */
     case 0x56: case 0x72: break; /* CdRemove / _96_remove */
     case 0x55: case 0x70: V0 = 1; break; /* _bu_init (memory card file system) */
+    case 0xAB: case 0xAC: memcard_info(A0); V0 = 1; break; /* _card_info / _card_load */
+    case 0xAD: V0 = 0; break;                              /* _card_auto */
     case 0x96: case 0x97: case 0x98: case 0x99: break; /* Add*Device */
     case 0x9F: break; /* SetMem */
     default: unimpl(c, 0xA0, n);
@@ -327,12 +355,30 @@ static void call_b0(Cpu *c, uint32_t n) {
     case 0x18: custom_exit = 0; break; /* SetDefaultExitFromException */
     case 0x19: custom_exit = A0; break; /* SetCustomExitFromException */
     case 0x20: { for (int i = 0; i < MAX_EVENTS; i++) if (events[i].used && events[i].cls == A0 && events[i].spec == A1) events[i].ready = 0; break; } /* UnDeliverEvent */
-    case 0x32: { /* open(name, mode): no BIOS devices (sio:, bu00:, cdrom:) under HLE yet */
+    case 0x32: { /* open(name, mode): memory cards only ("bu00:", "bu10:") */
         char name[64]; ram_cstr(A0, name, sizeof name);
-        TRACE("[bios] open(\"%s\", %X) -> -1\n", name, A1);
-        V0 = 0xFFFFFFFFu; break;
+        V0 = (uint32_t)memcard_open(name, A1);
+        TRACE("[bios] open(\"%s\", %X) -> %d\n", name, A1, (int32_t)V0);
+        break;
     }
-    case 0x33: case 0x34: case 0x35: case 0x36: case 0x37: V0 = 0xFFFFFFFFu; break; /* lseek/read/write/close/ioctl */
+    case 0x33: V0 = (uint32_t)memcard_lseek(A0, (int32_t)A1, A2); break;  /* lseek */
+    case 0x34: V0 = (uint32_t)memcard_rw(A0, A1, A2, 0); break;            /* read */
+    case 0x35: /* write */
+        if (A0 == 1) { for (uint32_t i = 0; i < A2; i++) fputc(mem_r8(A1 + i), stderr); V0 = A2; }
+        else V0 = (uint32_t)memcard_rw(A0, A1, A2, 1);
+        break;
+    case 0x36: V0 = (uint32_t)memcard_close(A0); break;                     /* close */
+    case 0x37: V0 = 0xFFFFFFFFu; break;                                     /* ioctl */
+    case 0x41: { char d[64]; ram_cstr(A0, d, sizeof d); V0 = (uint32_t)memcard_format(d); break; } /* format */
+    case 0x42: { char d[64]; ram_cstr(A0, d, sizeof d); V0 = memcard_firstfile(d, A1); break; }   /* firstfile */
+    case 0x43: V0 = memcard_nextfile(A0); break;                                                  /* nextfile */
+    case 0x44: { char a[64], b[64]; ram_cstr(A0, a, sizeof a); ram_cstr(A1, b, sizeof b); V0 = (uint32_t)memcard_rename(a, b); break; } /* rename */
+    case 0x45: { char d[64]; ram_cstr(A0, d, sizeof d); V0 = (uint32_t)memcard_erase(d); break; } /* erase */
+    case 0x4E: memcard_sector(A0, A1, A2, 1); V0 = 1; break;               /* _card_write */
+    case 0x4F: memcard_sector(A0, A1, A2, 0); V0 = 1; break;               /* _card_read */
+    case 0x50: break;                                                       /* _new_card */
+    case 0x54: case 0x55: V0 = 0; break;                                    /* _get_errno / _get_error */
+    case 0x5C: case 0x5D: V0 = 1; break;                                    /* _card_status / _card_wait */
     case 0x47: case 0x48: V0 = 1; break; /* AddDrv / DelDrv */
     case 0x3D: fputc((int)A0, stderr); break; /* putchar */
     case 0x3F: { char s[512]; ram_cstr(A0, s, sizeof s); fprintf(stderr, "[tty] %s\n", s); break; } /* puts */

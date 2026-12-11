@@ -17,6 +17,7 @@ const char *g_dump_path;     /* write the final frame here as BMP */
 static int frame_count;
 int g_shot_every;            /* with g_dump_path: also save FILE-NNNNN.bmp every N frames */
 int g_turbo;                 /* run as fast as possible (window mode) */
+int g_trace_from;            /* turn tracing on at this frame */
 
 /* Scripted input for headless tests: --press FRAME:BUTTON holds BUTTON for 6 frames. */
 #define MAX_PRESSES 64
@@ -80,6 +81,7 @@ void host_present(const uint16_t *vram_base, int x, int y, int w, int h, int rgb
     }
     last_w = w; last_h = h;
     frame_count++;
+    if (g_trace_from && frame_count == g_trace_from) g_trace = 1;
     TRACE("[frame] %d\n", frame_count);
     if (!g_headless) {
         ensure_window(w, h);

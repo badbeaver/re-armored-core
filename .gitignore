@@ -26,3 +26,6 @@ __pycache__/
 
 # Crash-reporter output from tools launched in this folder
 .sentry-native/
+
+# memory card images written by the runtime
+saves/

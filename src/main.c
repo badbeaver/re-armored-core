@@ -6,6 +6,8 @@
  *     --frames N       exit after N video frames
  *     --dump FILE.bmp  save the last frame when exiting
  *     --shots N        with --dump, also save FILE-NNNNN.bmp every N frames
+ *     --saves DIR      memory card folder (default: saves)
+ *     --trace-from N   start tracing at frame N
  *     --turbo          don't pace to 50 fps (hold Tab for the same in a window)
  *     --press F:BTN    hold pad button BTN (start, cross, up, ...) for 6 frames from frame F
  *     --trace          log hardware and BIOS activity
@@ -19,14 +21,15 @@
 void runtime_init(void);
 int runtime_function_count(void);
 int runtime_boot(const char *exe_path, const char *cue_path);
+void memcard_init(const char *dir);
 
 extern int g_headless, g_frame_limit, g_trace;
 extern const char *g_dump_path;
-extern int g_shot_every, g_turbo;
+extern int g_shot_every, g_turbo, g_trace_from;
 int host_add_press(const char *spec);
 
 int main(int argc, char **argv) {
-    const char *exe = NULL, *cue = NULL;
+    const char *exe = NULL, *cue = NULL, *saves_dir = "saves";
     int smoke = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--smoke")) smoke = 1;
@@ -37,6 +40,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) g_dump_path = argv[++i];
         else if (!strcmp(argv[i], "--shots") && i + 1 < argc) g_shot_every = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--turbo")) g_turbo = 1;
+        else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) g_trace_from = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--saves") && i + 1 < argc) saves_dir = argv[++i];
         else if (!strcmp(argv[i], "--press") && i + 1 < argc) {
             if (!host_add_press(argv[++i])) { fprintf(stderr, "bad --press %s\n", argv[i]); return 2; }
         }
@@ -56,7 +61,7 @@ int main(int argc, char **argv) {
     SDL_free(pads);
 
     int rc = 0;
-    if (exe) rc = runtime_boot(exe, cue);
+    if (exe) { memcard_init(saves_dir); rc = runtime_boot(exe, cue); }
     else if (!smoke) SDL_Log("nothing to do: pass --boot EXE --cue CUE (see README)");
     SDL_Quit();
     return rc;

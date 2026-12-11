@@ -1,8 +1,5 @@
 /* Runtime core: RAM, function lookup across modules and overlays, start-up. */
 #include "hw.h"
-#include "main_funcs.h"
-#include "ov205_funcs.h"
-
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,50 +7,50 @@ uint8_t psx_ram[PSX_RAM_SIZE];
 uint8_t psx_scratch[PSX_SCRATCH_SIZE];
 int g_trace;
 
-/* ---- modules ------------------------------------------------------------------- */
+/* ---- modules and overlay slots ---------------------------------------------------- */
 
-typedef struct Module {
+/* Overlays share load addresses, so each slot is identified from RAM (by the
+ * modules' fingerprints) whenever something was written into it. */
+typedef struct Slot {
     const char *name;
-    const RecompFuncEntry *funcs;
-    const unsigned *count;
-    const RecompSig *sig;
-    const unsigned *sig_count;
-} Module;
-
-static const Module mod_main = {"main", main_funcs, &main_funcs_count, main_sig, &main_sig_count};
-
-/* Candidates for the engine overlay slot at 0x8004B418 (FDAT.T entries 205-208).
- * Only 205 is recompiled so far. */
-static const Module engine_candidates[] = {
-    {"ov205", ov205_funcs, &ov205_funcs_count, ov205_sig, &ov205_sig_count},
+    uint32_t lo, hi;
+    const RecompModule *current;
+    int dirty;
+} Slot;
+static Slot slots[] = {
+    {"engine", 0x8004B418u, 0x800D0418u, NULL, 1}, /* FDAT.T 205-208 */
+    {"scene", 0x801C5208u, 0x801D0000u, NULL, 1},  /* FDAT.T scene modules */
 };
-#define ENGINE_LO 0x8004B418u
-#define ENGINE_HI 0x800D0418u
-
-static const Module *engine;     /* identified overlay, or NULL */
-static int engine_dirty = 1;
+#define NSLOTS (sizeof slots / sizeof slots[0])
+static const RecompModule *resident;
 
 void overlay_ram_written(uint32_t addr, uint32_t len) {
-    if (len == 0 || (addr < ENGINE_HI && addr + len > ENGINE_LO)) engine_dirty = 1;
+    for (size_t i = 0; i < NSLOTS; i++)
+        if (len == 0 || (addr < slots[i].hi && addr + len > slots[i].lo)) slots[i].dirty = 1;
 }
 
-static int sig_matches(const Module *m) {
+static int sig_matches(const RecompModule *m) {
     for (unsigned i = 0; i < *m->sig_count; i++)
         if (mem_r32(m->sig[i].addr) != m->sig[i].word) return 0;
     return 1;
 }
 
-static void identify_engine(void) {
-    engine_dirty = 0;
-    const Module *found = NULL;
-    for (size_t i = 0; i < sizeof engine_candidates / sizeof engine_candidates[0]; i++)
-        if (sig_matches(&engine_candidates[i])) { found = &engine_candidates[i]; break; }
-    if (found != engine)
-        fprintf(stderr, "[overlay] engine slot now holds %s\n", found ? found->name : "unknown code");
-    engine = found;
+static void identify(Slot *s) {
+    s->dirty = 0;
+    const RecompModule *found = NULL;
+    for (unsigned i = 0; i < recomp_module_count; i++) {
+        const RecompModule *m = &recomp_modules[i];
+        if (m->resident || !*m->count || m->funcs[0].addr < s->lo || m->funcs[0].addr >= s->hi) continue;
+        if (!sig_matches(m)) continue;
+        if (found) fprintf(stderr, "[overlay] %s slot: both %s and %s match\n", s->name, found->name, m->name);
+        else found = m;
+    }
+    if (found != s->current)
+        fprintf(stderr, "[overlay] %s slot now holds %s\n", s->name, found ? found->name : "unknown code");
+    s->current = found;
 }
 
-static RecompFunc find_in(const Module *m, uint32_t addr) {
+static RecompFunc find_in(const RecompModule *m, uint32_t addr) {
     unsigned lo = 0, hi = *m->count;
     while (lo < hi) {
         unsigned mid = (lo + hi) / 2;
@@ -65,11 +62,16 @@ static RecompFunc find_in(const Module *m, uint32_t addr) {
 
 static RecompFunc lookup(uint32_t addr) {
     addr = (addr & 0x1FFFFFFFu) | 0x80000000u; /* KUSEG/KSEG1 -> KSEG0 */
-    if (addr >= ENGINE_LO && addr < ENGINE_HI) {
-        if (engine_dirty) identify_engine();
-        return engine ? find_in(engine, addr) : 0;
+    for (size_t i = 0; i < NSLOTS; i++) {
+        Slot *s = &slots[i];
+        if (addr < s->lo || addr >= s->hi) continue;
+        if (s->dirty) identify(s);
+        return s->current ? find_in(s->current, addr) : 0;
     }
-    return find_in(&mod_main, addr);
+    if (!resident)
+        for (unsigned i = 0; i < recomp_module_count; i++)
+            if (recomp_modules[i].resident) resident = &recomp_modules[i];
+    return resident ? find_in(resident, addr) : 0;
 }
 
 /* ---- services for generated code ------------------------------------------------ */
@@ -124,8 +126,8 @@ void cop0_rfe(Cpu *c) {
 static Cpu cpu;
 
 int runtime_function_count(void) {
-    unsigned n = main_funcs_count;
-    for (size_t i = 0; i < sizeof engine_candidates / sizeof engine_candidates[0]; i++) n += *engine_candidates[i].count;
+    unsigned n = 0;
+    for (unsigned i = 0; i < recomp_module_count; i++) n += *recomp_modules[i].count;
     return (int)n;
 }
 

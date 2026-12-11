@@ -42,6 +42,18 @@ typedef struct RecompSig {
     uint32_t addr, word;
 } RecompSig;
 
+/* One recompiled module (main exe or an overlay), listed in recomp_modules.c. */
+typedef struct RecompModule {
+    const char *name;
+    int resident;
+    const RecompFuncEntry *funcs;
+    const unsigned *count;
+    const RecompSig *sig;
+    const unsigned *sig_count;
+} RecompModule;
+extern const RecompModule recomp_modules[];
+extern const unsigned recomp_module_count;
+
 /* ---- memory ------------------------------------------------------------ */
 
 #define PSX_RAM_SIZE     0x200000u  /* 2 MB, mirrored over the first 8 MB */
