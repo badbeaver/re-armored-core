@@ -34,9 +34,15 @@ wsl -d Ubuntu -- bash tools/split_build.sh main engine205
 Recompile to C, build, and run the test boot:
 
 ```powershell
-.\.venv\Scripts\python -I tools\recomp\recomp.py src\recomp\generated main:build/split/main/asm:resident ov205:build/split/engine205/asm
+.\.venv\Scripts\python -I tools\recomp\recomp.py -e config\entries.main.txt src\recomp\generated main:build/split/main/asm:resident ov205:build/split/engine205/asm
 tools\build.cmd debug
-.\build\clang-cl\Debug\acrecomp.exe --boot build\disc\SCES_008.42
+.\build\clang-cl\Debug\acrecomp.exe --boot build\disc\SCES_008.42 --cue "game\Armored Core (Europe).cue"
 ```
 
-Status: early tooling. See [docs/PLAN.md](docs/PLAN.md).
+Options: `--headless` (no window), `--frames N` (stop after N frames), `--dump FILE.bmp`
+(save the last frame), `--trace` (log hardware and BIOS activity to stderr).
+
+Keyboard (temporary, until gamepad support): arrows, Enter = Start, Backspace = Select,
+S = Cross, D = Circle, A = Square, W = Triangle, Q/E = L1/R1, 1/3 = L2/R2.
+
+Status: boots to the language-select screen with a software renderer. See [docs/PLAN.md](docs/PLAN.md).

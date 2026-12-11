@@ -1,0 +1,80 @@
+/* Internal interfaces between the runtime's hardware modules. */
+#pragma once
+#include "recomp.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+/* Timing. c->cycles counts executed instructions; hardware runs on the
+ * 33.8688 MHz system clock, approximated as CPI system cycles per instruction. */
+#define CPI 2
+#define SYSCLK 33868800u
+#define PAL_LINES 314u
+#define PAL_FPS 50u
+#define CYCLES_PER_FRAME (SYSCLK / PAL_FPS)               /* system clock */
+#define CYCLES_PER_LINE (CYCLES_PER_FRAME / PAL_LINES)
+
+extern Cpu *g_cpu;
+uint64_t sys_now(void);                 /* current time in system clock cycles */
+
+/* Scheduler: one pending time per event source. */
+enum { EV_VBLANK, EV_TIMER0, EV_TIMER1, EV_TIMER2, EV_CDROM, EV_DMA, EV_COUNT };
+void sched_set(int ev, uint64_t when_sys);   /* absolute time, system clock */
+void sched_clear(int ev);
+void sched_update(void);                     /* recompute g_cpu->next_event */
+
+/* Interrupt controller. */
+enum {
+    IRQ_VBLANK = 0, IRQ_GPU = 1, IRQ_CDROM = 2, IRQ_DMA = 3,
+    IRQ_TIMER0 = 4, IRQ_TIMER1 = 5, IRQ_TIMER2 = 6, IRQ_PAD = 7, IRQ_SPU = 9,
+};
+void irq_raise(int bit);
+uint32_t irq_read(uint32_t addr);
+void irq_write(uint32_t addr, uint32_t v);
+int irq_pending(void);
+
+/* Timers (root counters). */
+uint32_t timer_read(uint32_t addr);
+void timer_write(uint32_t addr, uint32_t v);
+void timer_event(int n);
+void timers_vblank(void);
+
+/* BIOS (high-level emulation). */
+void bios_init(void);
+void bios_call(Cpu *c, uint32_t table);
+void bios_syscall(Cpu *c);
+void bios_take_irq(Cpu *c);
+void bios_vblank(void);
+int bios_fake_call(Cpu *c, uint32_t addr);
+
+/* DMA. */
+uint32_t dma_read(uint32_t addr);
+void dma_write(uint32_t addr, uint32_t v);
+void dma_event(void);
+
+/* GPU. */
+void gpu_init(void);
+uint32_t gpu_read(uint32_t addr);
+void gpu_write(uint32_t addr, uint32_t v);
+void gpu_gp0(uint32_t v);
+uint32_t gpu_gpuread(void);
+void gpu_vblank(void);              /* present a frame */
+int gpu_field(void);
+
+/* CD-ROM drive. */
+int cdrom_open(const char *cue_path);
+uint32_t cdrom_read(uint32_t addr);
+void cdrom_write(uint32_t addr, uint32_t v);
+void cdrom_event(void);
+uint32_t cdrom_dma_word(void);
+
+/* GTE. */
+void gte_reset(Cpu *c);
+
+/* Overlays. */
+void overlay_ram_written(uint32_t addr, uint32_t len);
+
+/* Host. */
+int host_poll(void);                /* returns nonzero when the user closed the window */
+
+extern int g_trace;                 /* --trace: log hardware access */
+#define TRACE(...) do { if (g_trace) fprintf(stderr, __VA_ARGS__); } while (0)

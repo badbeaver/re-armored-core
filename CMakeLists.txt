@@ -21,8 +21,11 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang")
   target_compile_options(recomp_game PRIVATE -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable)
 endif()
 
-add_library(runtime STATIC src/runtime/runtime.c)
-target_link_libraries(runtime PUBLIC recomp_game)
+add_library(runtime STATIC
+  src/runtime/runtime.c src/runtime/sched_irq.c src/runtime/bios.c src/runtime/io.c
+  src/runtime/dma.c src/runtime/gpu.c src/runtime/cdrom.c src/runtime/gte.c src/runtime/host.c)
+target_link_libraries(runtime PUBLIC recomp_game SDL3::SDL3)
+target_compile_definitions(runtime PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 add_executable(acrecomp src/main.c)
 target_link_libraries(acrecomp PRIVATE runtime SDL3::SDL3)

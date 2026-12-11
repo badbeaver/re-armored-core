@@ -23,7 +23,7 @@
 - [x] M0: disc extraction, EXE identified, overlays mapped, function split rebuilds byte for byte
   (main exe: 589 functions; engine 205: 1081 functions)
 - [x] M1: recompiler emits C for the main EXE (and engine 205) that compiles, links and runs
-- [ ] M2: boots to title screen (software renderer is fine)
+- [ ] M2: boots to title screen (software renderer is fine). Language select renders; HLE BIOS, GPU, CD, DMA, timers and IRQs work.
 - [ ] M3: in-mission gameplay, audio, saves (memory card to file)
 - [ ] M4: SDL3 gamepad with both sticks, rebindable controls
 - [ ] M5: mouse + keyboard aim
@@ -64,3 +64,18 @@ CD controller) and then busy-waits on timer 1 and GPU status (`1F801110`,
 
 Known splat clean-up: `80011DFC` and `80031BA8` in the main exe are data tables
 splat calls functions (harmless, never called).
+
+## M2 notes
+
+- The runtime emulates the hardware the game touches: an HLE BIOS (A0/B0/C0
+  calls, events, pads, kernel tables), IRQs and root counters, DMA (GPU, CD,
+  SPU, OTC), the CD controller over the cue/bin, a software GPU and the SPU
+  register file (no audio yet).
+- Interrupts resume the game after its `setjmp` (custom exit buffer), so
+  `config/entries.main.txt` lists 80029674 as an extra entry point.
+- The recompiler gives every instruction after an unconditional jump its own
+  entry point (bodies are shared), because PsyQ libraries reach functions that
+  splat merged through pointer tables.
+- `GetB0Table`/`GetC0Table` return real tables in low RAM whose entries point
+  at a fake area (0x4000); calls there are routed back to the HLE BIOS.
+- Not done yet: GTE commands, audio output, memory cards, MDEC video.

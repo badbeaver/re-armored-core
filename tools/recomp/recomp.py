@@ -5,7 +5,9 @@ instruction line carries `/* offset vram raw */`), decodes the instructions
 itself, and writes one C function per MIPS function against src/runtime/recomp.h.
 
 Usage:
-  python tools/recomp/recomp.py OUT_DIR MODULE [MODULE ...]
+  python tools/recomp/recomp.py [-e ENTRIES_FILE ...] OUT_DIR MODULE [MODULE ...]
+  ENTRIES_FILE lists extra entry points inside functions (one hex address per
+  line, # comments), e.g. code that runs when setjmp "returns" a second time.
   MODULE = prefix:asm_dir[:resident]
     prefix   C name prefix, e.g. main or ov205
     asm_dir  splat asm folder, e.g. build/split/main/asm
@@ -24,7 +26,8 @@ import sys
 from dataclasses import dataclass, field
 
 INSTR_RE = re.compile(r"/\*\s+[0-9A-F]+\s+([0-9A-F]{8})\s+([0-9A-F]{8})\s+\*/")
-GLABEL_RE = re.compile(r"^\s*glabel\s+(\S+)")
+# splat writes a few called functions as data (dlabel func_...) when they contain odd words.
+GLABEL_RE = re.compile(r"^\s*(?:glabel\s+(\S+)|dlabel\s+(func_\S+))")
 ENDLABEL_RE = re.compile(r"^\s*end(?:d)?label\s+(\S+)")  # enddlabel: splat kept a forced function as data
 ALABEL_RE = re.compile(r"^\s*alabel\s+(\S+)")
 JLABEL_RE = re.compile(r"^\s*jlabel\s+\.L([0-9A-F]{8})")
@@ -65,7 +68,7 @@ def parse_module(m: Module) -> None:
         for line in open(path, encoding="utf-8", errors="replace"):
             g = GLABEL_RE.match(line)
             if g:
-                cur = Func(g.group(1), 0)
+                cur = Func(g.group(1) or g.group(2), 0)
                 continue
             if cur is None:
                 continue
@@ -282,13 +285,15 @@ class Gen:
         self.st.dyn_jumps += 1
         return f"{{ recomp_jump(c, {u32(target)}); return; }}"
 
-    def function(self, f: Func, entry: int) -> str:
+    def function(self, f: Func) -> str:
+        """C for one MIPS function. With extra entry points, the body is shared:
+        a static body function takes the entry address and jumps to its label,
+        and each entry point is a one-line wrapper."""
         st = self.st
         addrs = {pc for pc, _ in f.instrs}
-        idx_of = {pc: i for i, (pc, _) in enumerate(f.instrs)}
+        alts = sorted({a for a in f.alts if a is not None and a != f.addr and a in addrs})
         labels = set(f.jlabels) & addrs
-        if entry != f.addr:
-            labels.add(entry)
+        labels.update(alts)
         # Pre-pass: branch targets inside the function become labels.
         for i, (pc, w) in enumerate(f.instrs):
             k = kind_of(w)
@@ -303,9 +308,12 @@ class Gen:
             if kind_of(w) != SIMPLE and pc + 4 in labels:
                 labels.add(pc + 8)
 
-        out = [f"void {self.mod.cname(entry)}(Cpu *c) {{", "    uint32_t *const r = c->r;"]
-        if entry != f.addr:
-            out.append(f"    goto L_{entry:08X};")
+        name = self.mod.cname(f.addr)
+        if alts:
+            out = [f"static void {name}_body(Cpu *c, uint32_t entry) {{", "    uint32_t *const r = c->r;",
+                   "    switch (entry) { " + " ".join(f"case {u32(a)}: goto L_{a:08X};" for a in alts) + " default: break; }"]
+        else:
+            out = [f"void {name}(Cpu *c) {{", "    uint32_t *const r = c->r;"]
         jtargets = sorted(f.jlabels & addrs)
 
         def goto_or_tail(t):
@@ -320,22 +328,42 @@ class Gen:
                 return f"/* branch in delay slot at {pc:08X} not supported */ recomp_invalid(c, {u32(pc)}, {u32(w)});"
             return simple(pc, w, st)
 
+        # Timing: every basic block adds its instruction count to c->cycles;
+        # backward branches (loops) check whether a hardware event is due.
+        pending = 0
+
+        def flush():
+            nonlocal pending
+            if pending:
+                out.append(f"    RC_CYCLES({pending});")
+            pending = 0
+
+        def goto_checked(t, pc):
+            if t in addrs and t <= pc:
+                return f"{{ RC_CHECK(); goto L_{t:08X}; }}"
+            return goto_or_tail(t)
+
         skip = -1
         for i, (pc, w) in enumerate(f.instrs):
             st.instrs += 1
             if i == skip:  # delay slot, already emitted with its branch (and labelled there if needed)
                 continue
             if pc in labels:
+                flush()
                 out.append(f"L_{pc:08X}:;")
             k = kind_of(w)
+            pending += 1
             if k == SIMPLE:
                 code = simple(pc, w, st)
                 if code:
                     out.append("    " + code)
                 continue
             d = delay_code(i)
+            if i + 1 < len(f.instrs):
+                pending += 1
             ret = u32(pc + 8)
             op, rs, rt, rd, *_ = fields(w)
+            flush()
             if k == BRANCH:
                 t = branch_target(pc, w)
                 lines = [f"uint32_t cond = {branch_cond(w)};"]
@@ -345,10 +373,10 @@ class Gen:
                 if regimm_links(w):
                     lines.append(f"if (cond) {self.call(t)}")
                 else:
-                    lines.append(f"if (cond) {goto_or_tail(t)}")
+                    lines.append(f"if (cond) {goto_checked(t, pc)}")
                 out.append("    { " + " ".join(lines) + " }")
             elif k == JUMP:
-                out.append(f"    {{ {d} {goto_or_tail(jump_target(pc, w))} }}")
+                out.append(f"    {{ {d} {goto_checked(jump_target(pc, w), pc)} }}")
             elif k == JAL:
                 out.append(f"    {{ r[31] = {ret}; {d} {self.call(jump_target(pc, w))} }}")
             elif k == JR:
@@ -357,7 +385,7 @@ class Gen:
                 else:
                     cases = " ".join(f"case {u32(t)}: goto L_{t:08X};" for t in jtargets)
                     st.dyn_jumps += 1
-                    out.append(f"    {{ uint32_t t = r[{rs}]; {d} switch (t) {{ {cases} "
+                    out.append(f"    {{ uint32_t t = r[{rs}]; {d} RC_CHECK(); switch (t) {{ {cases} "
                                f"default: recomp_jump(c, t); return; }} }}")
             elif k == JALR:
                 st.dyn_calls += 1
@@ -369,10 +397,14 @@ class Gen:
                 out.append(f"L_{pc + 4:08X}:;")
                 if d: out.append("    " + d)
         # Falling off the end continues in whatever follows.
+        flush()
         if f.end in labels:
             out.append(f"L_{f.end:08X}:;")
         out.append(f"    {self.tail(f.end)}")
         out.append("}")
+        if alts:
+            for a in [f.addr] + alts:
+                out.append(f"void {self.mod.cname(a)}(Cpu *c) {{ {name}_body(c, {u32(a)}); }}")
         return "\n".join(out)
 
 
@@ -386,9 +418,9 @@ def write_module(gen: Gen, out_dir: str) -> None:
             if a is not None and a != f.addr:
                 entries.append((a, f, a))
     bodies = []
-    for addr, f, entry in entries:
+    for f in mod.funcs:
         gen.st.funcs += 1
-        bodies.append(gen.function(f, entry))
+        bodies.append(gen.function(f))
     protos = [f"void {mod.cname(a)}(Cpu *c);" for a, _, _ in entries]
     header = os.path.join(out_dir, f"{mod.prefix}_funcs.h")
     with open(header, "w", encoding="utf-8", newline="\n") as fh:
@@ -398,6 +430,7 @@ def write_module(gen: Gen, out_dir: str) -> None:
             fh.write("\n/* resident functions in other modules */\n")
             fh.write("\n".join(f"void {n}(Cpu *c);" for n in sorted(gen.externs)) + "\n")
         fh.write(f"\nextern const RecompFuncEntry {mod.prefix}_funcs[];\nextern const unsigned {mod.prefix}_funcs_count;\n")
+        fh.write(f"extern const RecompSig {mod.prefix}_sig[];\nextern const unsigned {mod.prefix}_sig_count;\n")
     for n in range(0, len(bodies), FUNCS_PER_FILE):
         path = os.path.join(out_dir, f"{mod.prefix}_{n // FUNCS_PER_FILE:03}.c")
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
@@ -409,14 +442,37 @@ def write_module(gen: Gen, out_dir: str) -> None:
         for a, _, _ in sorted(entries, key=lambda e: e[0]):
             fh.write(f"    {{ 0x{a:08X}u, {mod.cname(a)} }},\n")
         fh.write(f"}};\nconst unsigned {mod.prefix}_funcs_count = {len(entries)};\n")
+        # Fingerprint: first instruction word of a spread of functions, so the
+        # runtime can tell which overlay is in RAM.
+        real = [f for f in mod.funcs if f.instrs and f.instrs[0][1] != 0]
+        step = max(1, len(real) // 8)
+        sig = real[::step][:8]
+        fh.write(f"\nconst RecompSig {mod.prefix}_sig[] = {{\n")
+        for f in sig:
+            fh.write(f"    {{ 0x{f.addr:08X}u, 0x{f.instrs[0][1]:08X}u }},\n")
+        fh.write(f"}};\nconst unsigned {mod.prefix}_sig_count = {len(sig)};\n")
+
+
+def read_entries(path: str) -> list[int]:
+    out = []
+    for line in open(path, encoding="utf-8"):
+        line = line.split("#")[0].strip()
+        if line:
+            out.append(int(line, 16))
+    return out
 
 
 def main(argv: list[str]) -> None:
-    if len(argv) < 3:
+    args = argv[1:]
+    extra = []
+    while len(args) >= 2 and args[0] == "-e":
+        extra += read_entries(args[1])
+        args = args[2:]
+    if len(args) < 2:
         raise SystemExit(__doc__)
-    out_root = argv[1]
+    out_root = args[0]
     mods = []
-    for spec in argv[2:]:
+    for spec in args[1:]:
         parts = spec.split(":")
         # asm_dir may contain a Windows drive letter; resident flag is the last part.
         resident = parts[-1] == "resident"
@@ -425,6 +481,30 @@ def main(argv: list[str]) -> None:
         mods.append(Module(parts[0], ":".join(parts[1:]), resident))
     for m in mods:
         parse_module(m)
+    # Functions reached only through pointers (e.g. library jump tables) are
+    # often merged by splat into the function before them. Give every
+    # instruction that follows an unconditional jump + delay slot (skipping
+    # padding) its own entry point; they share the function's body.
+    for m in mods:
+        for f in m.funcs:
+            ins = f.instrs
+            for i in range(len(ins) - 2):
+                w = ins[i][1]
+                # jr ra, j target, or b (beq $zero,$zero): control never falls through
+                if not (w == 0x03E00008 or (w >> 26) == 2 or (w >> 16) == 0x1000):
+                    continue
+                j = i + 2
+                while j < len(ins) and ins[j][1] == 0:
+                    j += 1
+                if j < len(ins) and ins[j][0] not in f.alts:
+                    f.alts.append(ins[j][0])
+    for a in extra:
+        hits = [f for m in mods for f in m.funcs if f.addr < a < f.end]
+        if not hits:
+            print(f"warning: extra entry {a:08X} is not inside any function")
+        for f in hits:
+            if a not in f.alts:
+                f.alts.append(a)
     for m in mods:
         gen = Gen(m, mods)
         write_module(gen, out_root)

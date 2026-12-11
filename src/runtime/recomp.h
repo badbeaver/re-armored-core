@@ -22,7 +22,14 @@ typedef struct Cpu {
     uint32_t cop0[32];   /* system control coprocessor */
     uint32_t gte_d[32];  /* GTE data registers */
     uint32_t gte_c[32];  /* GTE control registers */
+    uint64_t cycles;     /* instructions executed (approximate CPU time) */
+    uint64_t next_event; /* cycles value at which recomp_event must run */
 } Cpu;
+
+/* Used by generated code: account time per basic block, and let hardware
+ * events (vblank, timers, CD, DMA) happen at loop back-edges. */
+#define RC_CYCLES(n) (c->cycles += (n))
+#define RC_CHECK() do { if (c->cycles >= c->next_event) recomp_event(c); } while (0)
 
 typedef void (*RecompFunc)(Cpu *c);
 
@@ -30,6 +37,10 @@ typedef struct RecompFuncEntry {
     uint32_t addr;
     RecompFunc fn;
 } RecompFuncEntry;
+
+typedef struct RecompSig {
+    uint32_t addr, word;
+} RecompSig;
 
 /* ---- memory ------------------------------------------------------------ */
 
@@ -111,6 +122,7 @@ static inline void cpu_divu(Cpu *c, uint32_t a, uint32_t b) {
 
 /* ---- runtime services called by generated code -------------------------- */
 
+void recomp_event(Cpu *c);                 /* run due hardware events, maybe an IRQ */
 void recomp_call(Cpu *c, uint32_t addr);   /* call by address (returns) */
 void recomp_jump(Cpu *c, uint32_t addr);   /* jump by address (tail position) */
 void recomp_syscall(Cpu *c, uint32_t pc);
