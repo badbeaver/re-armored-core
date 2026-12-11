@@ -21,4 +21,14 @@ py -3.12 -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt
 tools\build.cmd debug
 ```
 
+Split the code into functions and check the split rebuilds the originals exactly:
+
+```powershell
+.\.venv\Scripts\python -I tools\disc.py extract "game\Armored Core (Europe).cue" build\disc
+.\.venv\Scripts\python -I tools\tarc.py extract build\disc\GG\COM\FDAT.T build\fdat
+.\.venv\Scripts\python -I -m splat split config\main.yaml
+.\.venv\Scripts\python -I -m splat split config\engine205.yaml
+wsl -d Ubuntu -- bash tools/split_build.sh main engine205
+```
+
 Status: early tooling. See [docs/PLAN.md](docs/PLAN.md).
