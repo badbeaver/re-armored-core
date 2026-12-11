@@ -23,3 +23,6 @@ CMakeUserPresets.json
 __pycache__/
 *.pyc
 .venv/
+
+# Crash-reporter output from tools launched in this folder
+.sentry-native/

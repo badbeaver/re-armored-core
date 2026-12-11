@@ -27,3 +27,13 @@
 - [ ] M4: SDL3 gamepad with both sticks, rebindable controls
 - [ ] M5: mouse + keyboard aim
 - [ ] M6: hardware renderer, upscaling, widescreen
+
+## Findings so far (M0)
+- Disc: **SCES-00842** (Europe, PAL; English, French, German, Italian, plus files tagged `RU`).
+  Raw 2352-byte Mode 2 sectors, single data track.
+- `SYSTEM.CNF` boots `SCES_008.42`, stack at `0x801FFFF0`.
+- Main executable is small: 172 KB, text at `0x80011000`, size `0x29800`,
+  entry `0x80011E50`. Most of the game code is probably in overlays loaded
+  from the `GG/*.T` archives (e.g. `GG/COM/FDAT.T`, `GG/P0..P3/PAxx.T`, likely per-mission).
+  Finding and mapping those overlays is the next M0 task.
+- Audio: XA streams in `GG/BGM`; FMVs are `.STR` in `GG/STR`.

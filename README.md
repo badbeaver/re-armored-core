@@ -11,4 +11,14 @@ native Windows (later Linux) executable, with:
 This repository contains **no game code or assets**. You need your own legally
 obtained disc; the tools here read it at build time.
 
-Status: planning / scaffolding. See [docs/PLAN.md](docs/PLAN.md).
+## Setup
+Needs Visual Studio 2022 (C++ with clang-cl), vcpkg at `C:\Tools\vcpkg` (or `VCPKG_ROOT`),
+Python 3.12, and your disc dump in `game/`.
+
+```powershell
+py -3.12 -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt
+.\.venv\Scripts\python -I tools\disc.py list "game\Armored Core (Europe).cue"
+tools\build.cmd debug
+```
+
+Status: early tooling. See [docs/PLAN.md](docs/PLAN.md).
