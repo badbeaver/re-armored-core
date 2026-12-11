@@ -4,12 +4,13 @@
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
-#include <imgui_impl_sdlrenderer3.h>
+#include <imgui_impl_opengl3.h>
 #include <stdio.h>
 #include <string.h>
 
 extern "C" {
-extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused;
+extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer;
+void host_reshow(void);
 void gpu_set_scale(int scale);
 int gpu_scale(void);
 void host_toggle_fullscreen(void);
@@ -22,7 +23,7 @@ const char *input_ini_get(const char *section, const char *key, const char *def)
 int input_ini_keys_for(const char *section, const char *button, char (*keys_out)[48], int max);
 }
 
-static SDL_Renderer *ov_ren;
+
 static SDL_Window *ov_win;
 static int select_tab = -1;   /* tests: open on this tab */
 static bool ov_ready, ov_open, ov_quit;
@@ -40,7 +41,7 @@ static const struct { const char *name, *label; } BUTTONS[] = {
 };
 static const int NB = sizeof BUTTONS / sizeof BUTTONS[0];
 
-extern "C" void overlay_init(SDL_Window *win, SDL_Renderer *ren) {
+extern "C" void overlay_init(SDL_Window *win, void *gl_context) {
     if (ov_ready) return;
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -49,9 +50,8 @@ extern "C" void overlay_init(SDL_Window *win, SDL_Renderer *ren) {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     ImGui::StyleColorsDark();
     ov_win = win;
-    ImGui_ImplSDL3_InitForSDLRenderer(win, ren);
-    ImGui_ImplSDLRenderer3_Init(ren);
-    ov_ren = ren;
+    ImGui_ImplSDL3_InitForOpenGL(win, gl_context);
+    ImGui_ImplOpenGL3_Init("#version 330 core");
     ov_ready = true;
 }
 
@@ -126,7 +126,8 @@ static void slider(const char *label, const char *sec, const char *key, float de
 
 static void tab_graphics(void) {
     int scale = gpu_scale();
-    ImGui::TextWrapped("Internal resolution: the 3D is drawn at this multiple of 320x256. Higher is sharper and uses more CPU.");
+    ImGui::TextWrapped("Internal resolution: the 3D is drawn at this multiple of 320x256. Higher is sharper%s.",
+                       g_gpu_renderer ? "" : " and uses more CPU");
     if (ImGui::SliderInt("Resolution scale", &scale, 1, 8, "%dx")) {
         char v[8];
         snprintf(v, sizeof v, "%d", scale);
@@ -135,6 +136,15 @@ static void tab_graphics(void) {
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(%dx%d)", 320 * scale, 256 * scale);
+    int renderer = g_gpu_renderer ? 0 : 1;
+    const char *renderers[] = {"Graphics card (OpenGL)", "Software (CPU)"};
+    if (ImGui::Combo("Renderer", &renderer, renderers, 2)) {
+        set_and_reload("graphics", "renderer", renderer ? "software" : "gpu");
+        gpu_set_scale(g_render_scale);
+        if (!g_gpu_renderer) host_reshow();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Who draws the sharper picture. Both give the same result;\nthe graphics card is much faster at high scales.");
     int filter = g_linear_filter ? 0 : 1;
     const char *filters[] = {"Smooth (linear)", "Sharp (nearest)"};
     if (ImGui::Combo("Scaling filter", &filter, filters, 2)) set_and_reload("graphics", "filter", filter ? "nearest" : "linear");
@@ -235,7 +245,7 @@ static void tab_general(void) {
 /* Draw the overlay on top of what is already rendered (call before present). */
 extern "C" void overlay_draw(void) {
     if (!ov_ready || !ov_open) return;
-    ImGui_ImplSDLRenderer3_NewFrame();
+    ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     ImGuiIO &io = ImGui::GetIO();
@@ -280,5 +290,5 @@ extern "C" void overlay_draw(void) {
     ImGui::TextDisabled("Changes are saved immediately.");
     ImGui::End();
     ImGui::Render();
-    ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), ov_ren);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }

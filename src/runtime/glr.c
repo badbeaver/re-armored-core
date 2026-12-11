@@ -19,6 +19,8 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
+
+extern uint16_t vram[512][1024];
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -629,6 +631,20 @@ int glr_read_frame(uint32_t **rgba, size_t *cap, int *w, int *h) {
     GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
     for (uint32_t *p = *rgba, *e = p + (size_t)W * H; p < e; p++) *p |= 0xFF000000u;
     *w = W; *h = H;
+    return 1;
+}
+
+/* The window's back buffer (ww x wh), top row first. */
+int glr_read_window(uint32_t *rgba, int ww, int wh) {
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
+    GL(PixelStorei)(GL_PACK_ALIGNMENT, 4);
+    GL(ReadPixels)(0, 0, ww, wh, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    for (int y = 0; y < wh / 2; y++)
+        for (int x = 0; x < ww; x++) {
+            uint32_t t = rgba[(size_t)y * ww + x];
+            rgba[(size_t)y * ww + x] = rgba[(size_t)(wh - 1 - y) * ww + x];
+            rgba[(size_t)(wh - 1 - y) * ww + x] = t;
+        }
     return 1;
 }
 

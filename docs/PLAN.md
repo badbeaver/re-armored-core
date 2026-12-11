@@ -28,7 +28,7 @@
 - [x] M4: SDL3 gamepad with both sticks, rebindable controls
 - [x] M5: mouse + keyboard aim (and true analog right stick)
 - [x] M6: upscaled renderer, widescreen, settings overlay
-- [ ] M7: GPU (OpenGL 3.3) renderer for the hi-res copy and presenting (in progress, see M7 notes)
+- [x] M7: GPU (OpenGL 3.3) renderer for the hi-res copy and presenting (see M7 notes)
 - [ ] Final project: smoother motion than the original. The PAL game shows 50 frames/s
   but its logic moves things only every 2-3 frames (about 20 Hz); in-between frames
   would need interpolated object and camera positions (game-specific).
@@ -211,22 +211,29 @@ splat calls functions (harmless, never called).
   clip gets 1.58 s). Checked by logging the deadlines; the clips the game streams match
   the table lengths at 60 Hz.
 
-## M7 notes (in progress)
+## M7 notes
 
-- Design: native VRAM stays authoritative and CPU-drawn at 1x; src/runtime/glr.c
-  mirrors drawing into an S x RGBA8 target on the GPU (replacing the CPU hi-res
-  path `hv`). Textures/CLUTs come from an R16UI copy of native VRAM, uploaded in
-  16x16 blocks only when a primitive is about to read a changed block (flush first).
-  Semi-transparency by GL blend modes; textured semi primitives in two passes.
-  Fills = scissored clears, copies = blits via a scratch target, uploads = quads.
-  The game never sets mask bits (checked through boot, mission, garage, save).
-- Done: glr.c / glr.h written (loader, shaders, batching, dirty tracking, present,
-  read-back); NOT yet compiled or in CMakeLists.txt.
-- Left: add glr.c + imgui "opengl3-binding" (vcpkg.json) to the build; host.c to an
-  SDL_WINDOW_OPENGL window + glr_init (hidden window for headless GPU tests), present
-  through glr_present_to_window / glr_frame_rgba, read back with glr_read_frame for
-  dumps; overlay.cpp to ImGui_ImplOpenGL3; gpu.c: when the GPU renderer is on, skip
-  `hv`, call glr_triangle/rect/block/fill/copy/upload (float sub-pixel positions,
-  g_draw_area), glr_dirty from every native write, glr_frame_vram in gpu_vblank
-  (24-bit frames via glr_frame_rgba); `renderer = gpu|software` option + --renderer;
-  compare against the CPU path frame by frame, measure speed, document.
+- Design: native VRAM stays authoritative and CPU-drawn at 1x (the game reads it back,
+  so gameplay cannot depend on the renderer); src/runtime/glr.c mirrors drawing into a
+  1024S x 512S RGBA8 target on the GPU in place of the CPU hi-res copy `hv`.
+  Textures/CLUTs come from an R16UI copy of native VRAM, uploaded in 16x16 blocks only
+  when a primitive is about to read a changed block (queued draws are flushed first).
+  The fragment shader repeats gpu.c's texel()/modulate() in 5-bit colour.
+  Semi-transparency by GL blend modes; textured semi primitives in two passes (opaque
+  texels, then STP texels blended). Sprites are one quad, lines S x S blocks per pixel,
+  fills scissored clears, copies blits via a scratch target, CPU uploads quads that
+  read native VRAM when the transfer ends. The game never sets mask bits (checked
+  through boot, mission, garage, save), so they are ignored.
+- Polygon positions are snapped to whole hi-res pixels, as on the CPU path. With
+  exact float positions, neighbouring polygons that should meet overlapped by a sliver
+  and additive (yellow floor) polygons showed bright seams.
+- Presenting: the window is SDL + OpenGL 3.3 core (ImGui's opengl3 backend for the
+  overlay). The GPU picture is shown straight from the hi-res target (the shown VRAM
+  rows are consecutive, also interlaced); software and 24-bit movie frames are uploaded.
+  Headless runs open a hidden window only with --renderer gpu above 1x; dumps read the
+  hi-res picture back.
+- Checked: mission + garage save at 4x, every 100th frame: menus and briefing identical,
+  mission frames 0.00% of pixels off by more than 24/255; the garage title glow (a
+  feedback effect) drifts a little (0.13%) from blend rounding. Save card identical
+  across 1x, software 4x and GPU 4x. Speed at 8x in the fight: ~2 ms/frame vs ~15.
+- Anti-aliasing (MSAA or supersampling of the hi-res target) can now be added here.

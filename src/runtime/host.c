@@ -1,15 +1,16 @@
 /* Host side: SDL window, frame presentation, audio output, input polling, screenshots. */
 #include "hw.h"
+#include "glr.h"
 
 #include <SDL3/SDL.h>
 #include <string.h>
 
 static SDL_Window *win;
-static SDL_Renderer *ren;
-static SDL_Texture *tex;
-static int tex_w, tex_h;
+static int win_shown;          /* has had a frame (a headless window never shows) */
+static uint32_t *shot_rgba;    /* hi-res frame read back from the graphics card */
+static size_t shot_cap;
 
-void overlay_init(SDL_Window *win, SDL_Renderer *ren);
+void overlay_init(SDL_Window *win, void *gl_context);
 int overlay_is_open(void);
 int overlay_quit_requested(void);
 void overlay_set_open(int on);
@@ -131,21 +132,32 @@ int host_add_press(const char *spec) {
     return 0;
 }
 
-static void ensure_window(int w, int h) {
-    if (g_headless) return;
-    if (!win) {
-        win = SDL_CreateWindow("armored-core-recomp", 960, 720, SDL_WINDOW_RESIZABLE);
-        ren = SDL_CreateRenderer(win, NULL);
-        SDL_SetRenderVSync(ren, 0);
-        if (g_fullscreen) SDL_SetWindowFullscreen(win, true);
-        overlay_init(win, ren);
+/* The window and its OpenGL 3.3 context; called once at start-up (before the
+ * resolution is set: the graphics card's hi-res copy lives in this context).
+ * Headless runs that use the graphics card get a hidden window. */
+void host_video_init(void) {
+    if (win) return;
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
+    win = SDL_CreateWindow("armored-core-recomp", 960, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+    if (!win) { fprintf(stderr, "[host] no window: %s\n", SDL_GetError()); exit(1); }
+    if (!glr_init(win)) {
+        fprintf(stderr, "[host] OpenGL 3.3 is needed to show the game\n");
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "armored-core-recomp", "OpenGL 3.3 is needed to show the game. Updating the graphics driver may help.", NULL);
+        exit(1);
     }
-    if (!tex || tex_w != w || tex_h != h) {
-        if (tex) SDL_DestroyTexture(tex);
-        tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XBGR8888, SDL_TEXTUREACCESS_STREAMING, w, h);
-        tex_w = w; tex_h = h;
-    }
-    SDL_SetTextureScaleMode(tex, g_linear_filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    if (!g_headless) overlay_init(win, glr_context());
+}
+
+static void ensure_window(void) {
+    if (g_headless || win_shown || !win) return;
+    win_shown = 1;
+    SDL_ShowWindow(win);
+    if (g_fullscreen) SDL_SetWindowFullscreen(win, true);
 }
 
 void host_toggle_fullscreen(void) {
@@ -157,7 +169,7 @@ void host_toggle_fullscreen(void) {
  * widescreen hack), centred, as large as fits. */
 static SDL_FRect picture_rect(void) {
     int ow = 0, oh = 0;
-    SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
+    SDL_GetWindowSizeInPixels(win, &ow, &oh);
     float ar = frame_ws ? 16.0f / 9.0f : 4.0f / 3.0f;
     float pw = (float)ow, ph = pw / ar;
     if (ph > (float)oh) { ph = (float)oh; pw = ph * ar; }
@@ -165,7 +177,22 @@ static SDL_FRect picture_rect(void) {
     return r;
 }
 
+/* Draw the current frame (already handed to glr) into the window, with black around it. */
+static void draw_window(void) {
+    int ow = 0, oh = 0;
+    SDL_GetWindowSizeInPixels(win, &ow, &oh);
+    SDL_FRect r = picture_rect();
+    glr_present_to_window(ow, oh, (int)(r.x + 0.5f), (int)(r.y + 0.5f), (int)(r.w + 0.5f), (int)(r.h + 0.5f), g_linear_filter);
+}
+
 static void save_bmp(const char *path) {
+    if (g_gl_frame && glr_ready() && glr_scale() > 1) {   /* the hi-res picture from the graphics card */
+        int w, h;
+        if (!glr_read_frame(&shot_rgba, &shot_cap, &w, &h)) return;
+        SDL_Surface *s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XBGR8888, shot_rgba, w * 4);
+        if (s) { SDL_SaveBMP(s, path); SDL_DestroySurface(s); }
+        return;
+    }
     SDL_Surface *s = SDL_CreateSurfaceFrom(last_w, last_h, SDL_PIXELFORMAT_XBGR8888, frame_rgba, last_w * 4);
     if (s) { SDL_SaveBMP(s, path); SDL_DestroySurface(s); }
 }
@@ -175,6 +202,13 @@ static void dump_bmp(void) {
 }
 
 void host_save_shot_now(void) { dump_bmp(); }
+
+/* Show the last software picture again (after switching away from the graphics
+ * card's copy while paused; the next frame replaces it). */
+void host_reshow(void) {
+    g_gl_frame = 0;
+    if (glr_ready() && frame_rgba) glr_frame_rgba(frame_rgba, last_w, last_h);
+}
 
 /* rows[j]: VRAM line shown on output line j, or -1 for black. Output columns
  * [x_skip, x_skip + x_count) show VRAM from column x; the rest are black. */
@@ -232,14 +266,11 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
     diag_tick(frame_count);
     do_ramdumps(frame_count);
     diag_frame(frame_rgba, w * h, frame_count, quiet_from);
+    if (glr_ready() && !g_gl_frame) glr_frame_rgba(frame_rgba, w, h);
     if (!g_headless) {
         uint64_t show0 = SDL_GetTicksNS();
-        ensure_window(w, h);
-        SDL_UpdateTexture(tex, NULL, frame_rgba, w * 4);
-        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-        SDL_RenderClear(ren);
-        SDL_FRect dst = picture_rect();
-        SDL_RenderTexture(ren, tex, NULL, &dst);
+        ensure_window();
+        draw_window();
         /* Pace to the PAL video rate unless fast-forwarding (Tab held or --turbo):
          * the frame is ready, so wait for its slot and then show it. Showing
          * first and waiting after would make each frame late by however long
@@ -255,7 +286,7 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
         } else {
             next_ns = 0;
         }
-        SDL_RenderPresent(ren);
+        SDL_GL_SwapWindow(win);
         uint64_t shown = SDL_GetTicksNS();
         host_paced_ns += waited;
         host_show_ns += shown - show0 - waited;
@@ -309,14 +340,10 @@ static void set_overlay(int on) {
 
 /* The last game frame (and the overlay, if open) again: used while the game is paused. */
 static void redraw(void) {
-    if (!ren || !tex) return;
-    SDL_SetTextureScaleMode(tex, g_linear_filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
-    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-    SDL_RenderClear(ren);
-    SDL_FRect dst = picture_rect();
-    SDL_RenderTexture(ren, tex, NULL, &dst);
+    if (!win_shown) return;
+    draw_window();
     overlay_draw();
-    SDL_RenderPresent(ren);
+    SDL_GL_SwapWindow(win);
 }
 
 /* Test aid: AC_OVERLAY_SHOT=FRAME[:TAB] opens the settings at FRAME (on tab
@@ -329,7 +356,7 @@ static void overlay_shot(void) {
         if (e) { at = atoi(e); const char *c = strchr(e, ':'); tab = c ? atoi(c + 1) : 0; }
     }
     if (at < 0 || frame_count != at) return;
-    ensure_window(last_w, last_h);
+    ensure_window();
     set_overlay(1);
     for (int i = 0; i < 4; i++) {
         overlay_select_tab(tab);
@@ -338,13 +365,16 @@ static void overlay_shot(void) {
         redraw();
     }
     /* draw once more without presenting, and read that back */
-    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-    SDL_RenderClear(ren);
-    SDL_FRect dst = picture_rect();
-    SDL_RenderTexture(ren, tex, NULL, &dst);
+    draw_window();
     overlay_draw();
-    SDL_Surface *shot = SDL_RenderReadPixels(ren, NULL);
-    if (shot) { SDL_SaveBMP(shot, "build/overlay.bmp"); SDL_DestroySurface(shot); }
+    int ow = 0, oh = 0;
+    SDL_GetWindowSizeInPixels(win, &ow, &oh);
+    uint32_t *px = malloc((size_t)ow * oh * 4);
+    if (px && glr_read_window(px, ow, oh)) {
+        SDL_Surface *shot = SDL_CreateSurfaceFrom(ow, oh, SDL_PIXELFORMAT_XBGR8888, px, ow * 4);
+        if (shot) { SDL_SaveBMP(shot, "build/overlay.bmp"); SDL_DestroySurface(shot); }
+    }
+    free(px);
     fprintf(stderr, "[host] overlay shot saved\n");
     exit(0);
 }

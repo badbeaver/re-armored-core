@@ -5,7 +5,7 @@
     "sdl3",
     {
       "name": "imgui",
-      "features": ["sdl3-binding", "sdl3-renderer-binding"]
+      "features": ["sdl3-binding", "sdl3-renderer-binding", "opengl3-binding"]
     }
   ],
   "builtin-baseline": "a883d1219da1209e38c5bec577673ae309788a89"

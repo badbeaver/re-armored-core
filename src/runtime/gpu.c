@@ -8,9 +8,12 @@
  * positions (sharper edges, smoother shading and texture mapping); sprites,
  * lines, fills and CPU uploads become S x S blocks; VRAM copies copy the hi-res
  * pixels too, so drawn pictures keep their resolution when the game moves them.
- * The display is shown from hv, except 24-bit (movie) frames. */
+ * The display is shown from hv, except 24-bit (movie) frames.
+ * With the GPU renderer (g_gpu_renderer, glr.c) the graphics card draws that copy
+ * instead of hv; native VRAM is still drawn here. */
 #include <stdio.h>
 #include "hw.h"
+#include "glr.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +24,8 @@ uint16_t vram[512][1024];
 static int S = 1;            /* internal resolution scale */
 static uint16_t *hv;         /* (512*S) rows of hv_stride = 1024*S pixels; NULL at 1x */
 static int hv_stride;
-static int in_tri;           /* plot() called by the native triangle rasteriser */
+static int use_gl;           /* the hi-res copy is drawn by the graphics card (glr.c) instead of hv */
+static int in_tri;           /* plot() called by a primitive that draws its own hi-res copy */
 static inline uint16_t *hpix(int x, int y) { return &hv[(size_t)y * hv_stride + x]; }
 
 /* ---- state ------------------------------------------------------------------ */
@@ -86,7 +90,10 @@ static void hi_block(int x, int y, uint16_t c, int semi, int semi_mode) {
 
 static inline void plot(int x, int y, uint16_t c, int semi, int semi_mode) {
     if (x < g.da_x1 || x > g.da_x2 || y < g.da_y1 || y > g.da_y2) return;
-    if (hv && !in_tri) hi_block(x & 1023, y & 511, c, semi, semi_mode);
+    if (!in_tri) {
+        if (hv) hi_block(x & 1023, y & 511, c, semi, semi_mode);
+        else if (use_gl) { glr_dirty(x, y, x, y); glr_block(x & 1023, y & 511, (c & 31) << 3, ((c >> 5) & 31) << 3, ((c >> 10) & 31) << 3, semi, semi_mode); }
+    }
     uint16_t *p = pix(x, y);
     if (g.mask_check && (*p & 0x8000)) return;
     if (semi) c = blend(*p, c, semi_mode);
@@ -126,7 +133,7 @@ static inline uint16_t rgb15(int r, int gg, int b) {
 /* ---- triangle rasteriser ------------------------------------------------------- */
 
 /* hx, hy: position in hi-res pixels (x * S unless a sub-pixel one is known) */
-typedef struct { int x, y, r, g, b, u, v, hx, hy; } Vtx;
+typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy; } Vtx;
 
 typedef struct {
     int shaded, textured, raw, semi, semi_mode;
@@ -372,6 +379,7 @@ static Vtx vtx_xy(uint32_t w) {
     v.x = sx11(w & 0xFFFF) + g.off_x;
     v.y = sx11(w >> 16) + g.off_y;
     v.hx = v.x * S; v.hy = v.y * S;
+    v.fx = (float)v.hx; v.fy = (float)v.hy;
     return v;
 }
 
@@ -398,6 +406,34 @@ static int is_logo_shadow(void) {
            (cmd[4] & 0xFFFF) == 0xBFBF && (cmd[6] & 0xFFFF) == 0x6060 && (cmd[8] & 0xFFFF) == 0xBF60;
 }
 
+static GlrPrim gl_prim(int textured, int raw, int shaded, int semi, int semi_mode, int tpx, int tpy, int depth, int clut_x, int clut_y) {
+    GlrPrim q = {textured != 0, raw != 0, shaded != 0, semi != 0, semi_mode, tpx, tpy, depth, clut_x, clut_y,
+                 g.tw_mask_x, g.tw_mask_y, g.tw_off_x, g.tw_off_y};
+    return q;
+}
+
+/* A triangle for the graphics card: the native one's bounding box (native
+ * pixels it may have changed) and size limit, then exact positions. */
+static void gl_triangle(const Vtx *a, const Vtx *b, const Vtx *c, const Prim *p) {
+    int minx = a->x, maxx = a->x, miny = a->y, maxy = a->y;
+    const Vtx *vs[3] = {a, b, c};
+    for (int i = 1; i < 3; i++) {
+        if (vs[i]->x < minx) minx = vs[i]->x; if (vs[i]->x > maxx) maxx = vs[i]->x;
+        if (vs[i]->y < miny) miny = vs[i]->y; if (vs[i]->y > maxy) maxy = vs[i]->y;
+    }
+    if (maxx - minx >= 1024 || maxy - miny >= 512) return;
+    glr_dirty(minx > g.da_x1 ? minx : g.da_x1, miny > g.da_y1 ? miny : g.da_y1, maxx < g.da_x2 ? maxx : g.da_x2, maxy < g.da_y2 ? maxy : g.da_y2);
+    GlrVtx o[3];
+    for (int i = 0; i < 3; i++) {
+        /* whole hi-res pixels, as the CPU path: with finer positions, polygons that
+         * should meet can overlap by a sliver, which additive blending shows as a seam */
+        o[i].fx = (float)vs[i]->hx; o[i].fy = (float)vs[i]->hy; o[i].u = vs[i]->u; o[i].v = vs[i]->v;
+        o[i].r = vs[i]->r; o[i].g = vs[i]->g; o[i].b = vs[i]->b;
+    }
+    GlrPrim q = gl_prim(p->textured, p->raw, p->shaded, p->semi, p->semi_mode, p->tpx, p->tpy, p->depth, p->clut_x, p->clut_y);
+    glr_triangle(&o[0], &o[1], &o[2], &q);
+}
+
 static void polygon(void) {
     uint32_t op = cmd[0] >> 24;
     if (g_hide_logo_shadow && is_logo_shadow()) return;
@@ -410,11 +446,13 @@ static void polygon(void) {
     for (int k = 0; k < n; k++) {
         if (k > 0 && shaded) color = cmd[i++] & 0xFFFFFF;
         v[k] = vtx_xy(cmd[i]);
-        if (hv) {
+        if (hv || use_gl) {
             int32_t px, py;   /* 16.16, before the drawing offset */
             if (gte_precise_xy(cmd[i], &px, &py)) {
                 v[k].hx = (int)(((int64_t)px * S + 0x8000) >> 16) + g.off_x * S;
                 v[k].hy = (int)(((int64_t)py * S + 0x8000) >> 16) + g.off_y * S;
+                v[k].fx = (float)((double)px * S / 65536.0) + (float)(g.off_x * S);
+                v[k].fy = (float)((double)py * S / 65536.0) + (float)(g.off_y * S);
             }
         }
         i++;
@@ -436,6 +474,10 @@ static void polygon(void) {
     if (hv) {
         hi_triangle(v[0], v[1], v[2], &p);
         if (quad) hi_triangle(v[1], v[2], v[3], &p);
+    }
+    if (use_gl) {
+        gl_triangle(&v[0], &v[1], &v[2], &p);
+        if (quad) gl_triangle(&v[1], &v[2], &v[3], &p);
     }
 }
 
@@ -470,6 +512,12 @@ static void rect(void) {
     else if (size == 1) w = h = 1;
     else if (size == 2) w = h = 8;
     else w = h = 16;
+    if (use_gl) {
+        glr_dirty(v.x, v.y, v.x + w - 1, v.y + h - 1);
+        GlrPrim q = gl_prim(textured, raw, 0, semi, g.semi, g.tp_x, g.tp_y, g.depth, clut_x, clut_y);
+        glr_rect(v.x, v.y, w, h, u0, v0, v.r, v.g, v.b, semi, &q, g.rect_flip_x, g.rect_flip_y);
+        in_tri = 1;
+    }
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
             uint16_t c;
@@ -487,6 +535,7 @@ static void rect(void) {
             plot(v.x + x, v.y + y, c, s, g.semi);
         }
     }
+    in_tri = 0;
 }
 
 static void fill(void) {
@@ -495,6 +544,7 @@ static void fill(void) {
     int w = ((cmd[2] & 0x3FF) + 15) & ~15, h = (cmd[2] >> 16) & 0x1FF;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) *pix(x0 + x, y0 + y) = c;
+    if (use_gl) { glr_dirty(x0, y0, x0 + w - 1, y0 + h - 1); glr_fill(x0, y0, w, h, c); }
     if (hv)
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
@@ -518,6 +568,7 @@ static void copy_vram(void) {
             *p = line_buf[x] | (g.mask_set ? 0x8000 : 0);
         }
     }
+    if (use_gl) { glr_dirty(dx, dy, dx + w - 1, dy + h - 1); glr_copy(sx, sy, dx, dy, w, h); }
     if (hv) {
         /* one native row (S hi-res rows) at a time through a buffer, as above */
         static uint16_t *buf;
@@ -596,8 +647,8 @@ static void exec(void) {
         g.tw_mask_x = cmd[0] & 31; g.tw_mask_y = (cmd[0] >> 5) & 31;
         g.tw_off_x = (cmd[0] >> 10) & 31; g.tw_off_y = (cmd[0] >> 15) & 31;
         break;
-    case 0xE3: g.da_x1 = cmd[0] & 1023; g.da_y1 = (cmd[0] >> 10) & 511; break;
-    case 0xE4: g.da_x2 = cmd[0] & 1023; g.da_y2 = (cmd[0] >> 10) & 511; break;
+    case 0xE3: g.da_x1 = cmd[0] & 1023; g.da_y1 = (cmd[0] >> 10) & 511; g_draw_area[0] = g.da_x1; g_draw_area[1] = g.da_y1; break;
+    case 0xE4: g.da_x2 = cmd[0] & 1023; g.da_y2 = (cmd[0] >> 10) & 511; g_draw_area[2] = g.da_x2; g_draw_area[3] = g.da_y2; break;
     case 0xE5: g.off_x = sx11(cmd[0]); g.off_y = sx11(cmd[0] >> 11); break;
     case 0xE6: g.mask_set = cmd[0] & 1; g.mask_check = (cmd[0] >> 1) & 1; break;
     default: break; /* 0x00/0x01/unknown: no-op */
@@ -614,7 +665,13 @@ static void xfer_pixel(uint16_t p) {
     }
     uint16_t *d = pix(xfer_in.x + xfer_in.cx, xfer_in.y + xfer_in.cy);
     if (!(g.mask_check && (*d & 0x8000))) *d = p | (g.mask_set ? 0x8000 : 0);
-    if (++xfer_in.cx == xfer_in.w) { xfer_in.cx = 0; if (++xfer_in.cy == xfer_in.h) xfer_in.active = 0; }
+    if (++xfer_in.cx == xfer_in.w) {
+        xfer_in.cx = 0;
+        if (++xfer_in.cy == xfer_in.h) {
+            xfer_in.active = 0;
+            if (use_gl) { glr_dirty(xfer_in.x, xfer_in.y, xfer_in.x + xfer_in.w - 1, xfer_in.y + xfer_in.h - 1); glr_upload(xfer_in.x, xfer_in.y, xfer_in.w, xfer_in.h); }
+        }
+    }
 }
 
 void gpu_gp0(uint32_t w) {
@@ -672,6 +729,7 @@ static void gp1(uint32_t w) {
         memset(&g, 0, sizeof g);
         g.disp_enabled = 0; g.pal = 1; g.da_x2 = 1023; g.da_y2 = 511;
         g.h1 = 0x260; g.h2 = 0xC60; g.v1 = 0x23; g.v2 = 0x123; /* PAL defaults */
+        g_draw_area[0] = g_draw_area[1] = 0; g_draw_area[2] = 1023; g_draw_area[3] = 511;
         cmd_len = 0; polyline = 0; xfer_in.active = xfer_out.active = 0;
         break;
     case 0x01: cmd_len = 0; polyline = 0; xfer_in.active = 0; break;
@@ -748,6 +806,18 @@ void gpu_vblank(void) {
     if (count > w - skip) count = w - skip;
     if (count < 0) count = 0;
     for (int j = 0; j < h; j++) if (rows[j] >= 0) rows[j] &= 511;
+    g_gl_frame = 0;
+    if (use_gl && !g.rgb24) {
+        /* the shown lines are consecutive VRAM rows (also interlaced: both fields) */
+        int j0 = 0, n = 0;
+        while (j0 < h && rows[j0] < 0) j0++;
+        while (j0 + n < h && rows[j0 + n] >= 0 && rows[j0 + n] == rows[j0] + n) n++;
+        int cx = x & 1023, cn = count;
+        if (cx + cn > 1024) cn = 1024 - cx;
+        if (g.disp_enabled) glr_frame_vram(cx, n ? rows[j0] : 0, cn, n, skip, j0, w, h);
+        else glr_frame_vram(0, 0, 0, 0, 0, 0, w, h);
+        g_gl_frame = 1;
+    }
     if (!hv || g.rgb24) {
         host_present(&vram[0][0], 1024, rows, x, skip, count, w, h, g.rgb24, g.disp_enabled);
         return;
@@ -763,10 +833,19 @@ void gpu_vblank(void) {
 void gpu_set_scale(int scale) {
     if (scale < 1) scale = 1;
     if (scale > 8) scale = 8;
-    if (scale == S && (hv != NULL) == (scale > 1)) return;
+    int want_gl = g_gpu_renderer && glr_ready();
+    if (scale == S && want_gl == use_gl && (hv != NULL) == (scale > 1 && !want_gl)) return;
     free(hv);
     hv = NULL;
+    if (glr_ready()) glr_set_scale(0);
+    use_gl = 0;
     S = scale;
+    if (want_gl && S > 1) {
+        int got = glr_set_scale(S);
+        if (got > 1) { S = got; use_gl = 1; return; }
+        S = 1;
+        return;
+    }
     hv_stride = 1024 * S;
     if (S == 1) return;
     hv = malloc((size_t)hv_stride * 512 * S * 2);
@@ -777,5 +856,7 @@ void gpu_set_scale(int scale) {
 }
 
 int gpu_scale(void) { return S; }
+
+int g_gl_frame;   /* this frame's picture is in the graphics card's hi-res copy */
 
 void gpu_init(void) { gp1(0); }

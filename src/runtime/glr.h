@@ -41,6 +41,7 @@ void glr_frame_vram(int x, int y, int w, int h, int ox, int oy, int pw, int ph);
 void glr_frame_rgba(const uint32_t *rgba, int w, int h);
 void glr_present_to_window(int ww, int wh, int px, int py, int pw, int ph, int linear);
 int glr_read_frame(uint32_t **rgba, size_t *cap, int *w, int *h);
+int glr_read_window(uint32_t *rgba, int ww, int wh);
 
 #ifdef __cplusplus
 }

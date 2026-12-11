@@ -61,7 +61,8 @@ the enemy, so a script holding fire wins the first mission and reaches the garag
 command of video frame N to stderr and saves VRAM to `build/vram.bin`. `AC_PERF=1` prints the
 emulation time per frame (every 100 frames), and `AC_OVERLAY_SHOT=FRAME[:TAB]` (window mode)
 opens the settings overlay at FRAME on tab 0-4, saves the window to `build/overlay.bmp` and exits.
-`--scale N` sets the internal resolution (headless runs default to 1, the original picture)
+`--scale N` sets the internal resolution (headless runs default to 1, the original picture),
+`--renderer gpu|software` who draws it above 1x (headless GPU runs open a hidden window),
 `--widescreen` turns on the 16:9 hack, and `--full-detail 0` gives the original distant models.
 
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
@@ -79,8 +80,12 @@ with the defaults on first run) can also be edited by hand; comments are kept ei
 Graphics (`[graphics]` in the ini):
 - `resolution_scale` (default 3): the 3D is drawn at this multiple of 320x256, with exact
   vertex positions, so edges, shading and texture mapping are sharp at any window size.
-  2D (menus, HUD, text) keeps its pixels. 4x takes about 6 ms per frame on a 16-thread
-  CPU (large triangles are split across cores); 8x about 16 ms, close to the 20 ms limit.
+  2D (menus, HUD, text) keeps its pixels.
+- `renderer` (default `gpu`): who draws the sharper copy. `gpu` uses the graphics card
+  (OpenGL 3.3); a mission fight at 8x takes about 2 ms per frame on a recent graphics card
+  and CPU. `software` draws it on the CPU (large triangles split across cores): about
+  6 ms per frame at 4x, 15 ms at 8x, close to the 20 ms limit. Both give the same picture,
+  apart from rounding in a few blended glow effects. The window itself always uses OpenGL.
 - `filter`: `linear` (smooth) or `nearest` scaling to the window.
 - `widescreen`: 16:9 hack, active while a mission is running. The 3D is
   projected narrower and the picture shown 16:9, so more of the scene is visible; the

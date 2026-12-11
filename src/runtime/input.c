@@ -55,6 +55,7 @@ int g_fullscreen = 0;
 int g_ws_now = 0;
 int g_full_detail = 1;
 int g_subpixel = 1;
+int g_gpu_renderer = 1;      /* hi-res picture drawn by the graphics card (else by the CPU) */
 int g_double_sided = 1;
 
 static const char *DEFAULT_INI =
@@ -98,8 +99,10 @@ static const char *DEFAULT_INI =
 "hide_logo_shadow = false\n"
 "\n"
 "[graphics]\n"
-"# internal resolution: 1 = original (320x256), 2-8 = sharper 3D (more CPU)\n"
+"# internal resolution: 1 = original (320x256), 2-8 = sharper 3D\n"
 "resolution_scale = 3\n"
+"# who draws the sharper picture: gpu (graphics card, fast at any scale) or software (CPU)\n"
+"renderer = gpu\n"
 "# scaling to the window: linear (smooth) or nearest (sharp pixels)\n"
 "filter = linear\n"
 "# 16:9 hack in missions: 3D is drawn narrower and the picture shown wider (the HUD stretches);\n"
@@ -164,6 +167,7 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "fullscreen")) g_fullscreen = on;
         else if (!strcmp(k, "full_detail")) g_full_detail = on;
         else if (!strcmp(k, "subpixel")) g_subpixel = on;
+        else if (!strcmp(k, "renderer")) g_gpu_renderer = SDL_strcasecmp(v, "software") != 0;
         else if (!strcmp(k, "double_sided")) g_double_sided = on;
         else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
         return;
