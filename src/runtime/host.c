@@ -104,20 +104,25 @@ static void dump_bmp(void) {
     if (g_dump_path) save_bmp(g_dump_path);
 }
 
-void host_present(const uint16_t *vram_base, int x, int y, int w, int h, int rgb24, int enabled) {
+/* rows[j]: VRAM line shown on output line j, or -1 for black. Output columns
+ * [x_skip, x_skip + x_count) show VRAM from column x; the rest are black. */
+void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip, int x_count,
+                  int w, int h, int rgb24, int enabled) {
     if (h > 256 && !(h == 512)) h = 256;
     for (int j = 0; j < h; j++) {
-        const uint16_t *row = vram_base + ((y + j) & 511) * 1024;
         uint32_t *out = frame_rgba + j * w;
-        if (!enabled) { for (int i = 0; i < w; i++) out[i] = 0; continue; }
+        memset(out, 0, (size_t)w * 4);
+        if (!enabled || rows[j] < 0) continue;
+        const uint16_t *row = vram_base + (rows[j] & 511) * 1024;
+        out += x_skip;
         if (rgb24) {
             const uint8_t *b = (const uint8_t *)row;
-            for (int i = 0; i < w; i++) {
+            for (int i = 0; i < x_count; i++) {
                 int o = (x * 2 + i * 3) & 2047;
                 out[i] = (uint32_t)b[o] | ((uint32_t)b[(o + 1) & 2047] << 8) | ((uint32_t)b[(o + 2) & 2047] << 16);
             }
         } else {
-            for (int i = 0; i < w; i++) {
+            for (int i = 0; i < x_count; i++) {
                 uint16_t p = row[(x + i) & 1023];
                 uint32_t r = (p & 31) << 3, g = ((p >> 5) & 31) << 3, b = ((p >> 10) & 31) << 3;
                 out[i] = r | (g << 8) | (b << 16);

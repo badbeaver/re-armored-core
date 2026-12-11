@@ -394,6 +394,7 @@ static void gp1(uint32_t w) {
     case 0x00:
         memset(&g, 0, sizeof g);
         g.disp_enabled = 0; g.pal = 1; g.da_x2 = 1023; g.da_y2 = 511;
+        g.h1 = 0x260; g.h2 = 0xC60; g.v1 = 0x23; g.v2 = 0x123; /* PAL defaults */
         cmd_len = 0; polyline = 0; xfer_in.active = xfer_out.active = 0;
         break;
     case 0x01: cmd_len = 0; polyline = 0; xfer_in.active = 0; break;
@@ -437,14 +438,36 @@ int gpu_field(void) { return g.field; }
 
 /* ---- display ------------------------------------------------------------------------ */
 
-void host_present(const uint16_t *vram_base, int x, int y, int w, int h, int rgb24, int enabled);
+void host_present(const uint16_t *vram_base, const int *rows, int x, int x_skip, int x_count,
+                  int w, int h, int rgb24, int enabled);
 
+/* The picture a TV shows: the standard PAL window is lines 23h-123h and video
+ * clocks 260h-C60h. The display ranges (GP1 06h/07h) place the VRAM image in
+ * that window; lines and columns outside the ranges are black. */
+#define VIS_LINE0 0x23
+#define VIS_CLK0 0x260
 void gpu_vblank(void) {
     g.field ^= 1;
     static const int widths[8] = {256, 320, 512, 640, 368, 384, 368, 384};
-    int w = widths[g.hres & 7];
-    int h = g.vres && g.interlace ? 512 : 256;
-    host_present(&vram[0][0], g.disp_x, g.disp_y, w, h, g.rgb24, g.disp_enabled);
+    static const int dividers[8] = {10, 8, 5, 4, 7, 7, 7, 7};
+    int w = widths[g.hres & 7], div = dividers[g.hres & 7];
+    int inter = g.vres && g.interlace, h = inter ? 512 : 256;
+    static int rows[512];
+    for (int j = 0; j < h; j++) {
+        int line = VIS_LINE0 + (inter ? j / 2 : j);
+        if (line < g.v1 || line >= g.v2) { rows[j] = -1; continue; }
+        int k = line - g.v1;
+        rows[j] = inter ? g.disp_y + k * 2 + (j & 1) : g.disp_y + k;
+    }
+    int x = g.disp_x, skip = 0;
+    int h1 = g.h1, h2 = g.h2;
+    if (h2 <= h1) { h1 = VIS_CLK0; h2 = VIS_CLK0 + w * div; }
+    if (h1 >= VIS_CLK0) skip = (h1 - VIS_CLK0) / div;
+    else x += (VIS_CLK0 - h1) / div;
+    int count = (h2 - (h1 > VIS_CLK0 ? h1 : VIS_CLK0)) / div;
+    if (count > w - skip) count = w - skip;
+    if (count < 0) count = 0;
+    host_present(&vram[0][0], rows, x, skip, count, w, h, g.rgb24, g.disp_enabled);
 }
 
 void gpu_init(void) { gp1(0); }

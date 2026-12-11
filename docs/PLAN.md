@@ -24,7 +24,7 @@
   (main exe: 589 functions; engine 205: 1081 functions)
 - [x] M1: recompiler emits C for the main EXE (and engine 205) that compiles, links and runs
 - [x] M2: boots to title screen (software renderer is fine). Intro movie, title and menus work.
-- [ ] M3: in-mission gameplay, audio, saves (memory card to file)
+- [x] M3: in-mission gameplay, audio, saves (memory card to file)
 - [ ] M4: SDL3 gamepad with both sticks, rebindable controls
 - [ ] M5: mouse + keyboard aim
 - [ ] M6: hardware renderer, upscaling, widescreen
@@ -87,5 +87,28 @@ splat calls functions (harmless, never called).
   at file offset 0x1648 (still a byte-exact rebuild).
 - The recompiler adds an entry point at every direct `jal` target, and after
   every `jr`, `j` or `b`, so library stubs and pointer-reached code resolve.
-- Not done yet: sound (SPU + XA), memory cards (next screen after Load Game),
-  vertical display offset (the title is drawn a bit high), CD seek timing.
+- Not done yet: CD seek timing.
+
+## M3 notes
+
+- All code is recompiled: main exe, engines 205-208 and the 49 scene modules
+  (FDAT.T even entries at `801C5208`). Engine and scene configs come from code
+  boundary scans (`tools/make_scene_configs.py`); every split rebuilds byte-exact.
+  `tools/recompile.py` recompiles all 54 modules (about 22,800 functions).
+- The runtime has two overlay slots (engine `8004B418`, scene `801C5208`). After RAM in a
+  slot is written, the module there is identified by 16 instruction words spread
+  over each candidate (`recomp_modules.c`, generated).
+- Memory cards (`memcard.c`): libcard sector I/O (`_card_read/_card_write/_card_info`)
+  with SwCARD events delivered a frame later, and the BIOS `bu00:`/`bu10:` file
+  system (open/read/write/lseek/close, firstfile/nextfile, erase, rename, format).
+- SPU (`spu.c`): ADPCM voices, ADSR, sweeps, noise, pitch modulation, reverb,
+  capture buffers, SPU IRQ, DMA. Mixed at 44.1 kHz in step with emulated time
+  (one sample per 768 system cycles); cubic interpolation instead of the
+  hardware's Gaussian (cleaner, small difference).
+- XA-ADPCM (`cdrom.c`): real-time audio sectors that pass the Setfilter
+  file/channel are decoded, put through the CD volume matrix, resampled and mixed.
+  The intro movie's soundtrack starts 8 s in (the first 150 audio sectors are silent).
+- Display: GP1 06h/07h ranges place the picture in the PAL window (lines 23h-123h),
+  as on a TV. The title screen uses 13h-103h, so its top 16 lines are cut as on hardware.
+- Failing the Raven test (first mission) ends in game over and returns to the title,
+  as expected. The garage is reached by passing it.
