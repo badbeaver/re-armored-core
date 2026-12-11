@@ -39,10 +39,15 @@ tools\build.cmd debug
 .\build\clang-cl\Debug\acrecomp.exe --boot build\disc\SCES_008.42 --cue "game\Armored Core (Europe).cue"
 ```
 
+Use `tools\build.cmd release` and `build\clang-cl\Release\acrecomp.exe` for full speed.
+
 Options: `--headless` (no window), `--frames N` (stop after N frames), `--dump FILE.bmp`
-(save the last frame), `--trace` (log hardware and BIOS activity to stderr).
+(save the last frame), `--shots N` (with `--dump`, also save every Nth frame),
+`--press F:BUTTON` (scripted input for headless tests, e.g. `--press 320:cross`),
+`--turbo` (don't limit to 50 fps), `--trace` (log hardware and BIOS activity to stderr).
 
 Keyboard (temporary, until gamepad support): arrows, Enter = Start, Backspace = Select,
 S = Cross, D = Circle, A = Square, W = Triangle, Q/E = L1/R1, 1/3 = L2/R2.
+Hold Tab to fast-forward.
 
-Status: boots to the language-select screen with a software renderer. See [docs/PLAN.md](docs/PLAN.md).
+Status: boots through the intro movie to the title screen and menus (software renderer, no sound or memory cards yet). See [docs/PLAN.md](docs/PLAN.md).

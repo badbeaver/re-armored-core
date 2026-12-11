@@ -38,7 +38,7 @@ segments:
     bss_size: 0x10C18
     subsegments:
       - [0x800, rodata]
-      - [0x15FC, asm]
+      - [0x1648, asm]
       - [0x21448, data]
       - { start: 0x2A000, type: bss, vram: 0x8003A800 }
   - [0x2A000]

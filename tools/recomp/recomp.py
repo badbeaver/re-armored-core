@@ -490,14 +490,27 @@ def main(argv: list[str]) -> None:
             ins = f.instrs
             for i in range(len(ins) - 2):
                 w = ins[i][1]
-                # jr ra, j target, or b (beq $zero,$zero): control never falls through
-                if not (w == 0x03E00008 or (w >> 26) == 2 or (w >> 16) == 0x1000):
+                # jr reg, j target, or b (beq $zero,$zero): control never falls through
+                if not ((w & 0xFC1FFFFF) == 0x00000008 or (w >> 26) == 2 or (w >> 16) == 0x1000):
                     continue
                 j = i + 2
                 while j < len(ins) and ins[j][1] == 0:
                     j += 1
                 if j < len(ins) and ins[j][0] not in f.alts:
                     f.alts.append(ins[j][0])
+    # Every direct call target (jal) becomes an entry point of the function
+    # containing it, in its own module or in the resident one.
+    for m in mods:
+        for f in m.funcs:
+            for pc, w in f.instrs:
+                if (w >> 26) == 3:
+                    t = jump_target(pc, w)
+                    for m2 in mods:
+                        if m2 is not m and not (m2.resident or m2 is m):
+                            continue
+                        for f2 in m2.funcs:
+                            if f2.addr < t < f2.end and t not in f2.alts:
+                                f2.alts.append(t)
     for a in extra:
         hits = [f for m in mods for f in m.funcs if f.addr < a < f.end]
         if not hits:

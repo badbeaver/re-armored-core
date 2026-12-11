@@ -16,6 +16,7 @@ int g_frame_limit;           /* exit after this many frames (0 = no limit) */
 const char *g_dump_path;     /* write the final frame here as BMP */
 static int frame_count;
 int g_shot_every;            /* with g_dump_path: also save FILE-NNNNN.bmp every N frames */
+int g_turbo;                 /* run as fast as possible (window mode) */
 
 /* Scripted input for headless tests: --press FRAME:BUTTON holds BUTTON for 6 frames. */
 #define MAX_PRESSES 64
@@ -87,6 +88,17 @@ void host_present(const uint16_t *vram_base, int x, int y, int w, int h, int rgb
         SDL_RenderClear(ren);
         SDL_RenderTexture(ren, tex, NULL, NULL);
         SDL_RenderPresent(ren);
+        /* Pace to the PAL video rate unless fast-forwarding (Tab held or --turbo). */
+        static uint64_t next_ns;
+        const bool *k = SDL_GetKeyboardState(NULL);
+        if (!g_turbo && !k[SDL_SCANCODE_TAB]) {
+            uint64_t now = SDL_GetTicksNS(), period = 1000000000ull / 50;
+            if (next_ns == 0 || now > next_ns + period * 4) next_ns = now;
+            next_ns += period;
+            if (next_ns > now) SDL_DelayPrecise(next_ns - now);
+        } else {
+            next_ns = 0;
+        }
     }
     if (g_dump_path && g_shot_every && frame_count % g_shot_every == 0) {
         char path[512];

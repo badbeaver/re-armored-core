@@ -23,7 +23,7 @@
 - [x] M0: disc extraction, EXE identified, overlays mapped, function split rebuilds byte for byte
   (main exe: 589 functions; engine 205: 1081 functions)
 - [x] M1: recompiler emits C for the main EXE (and engine 205) that compiles, links and runs
-- [ ] M2: boots to title screen (software renderer is fine). Language select renders; HLE BIOS, GPU, CD, DMA, timers and IRQs work.
+- [x] M2: boots to title screen (software renderer is fine). Intro movie, title and menus work.
 - [ ] M3: in-mission gameplay, audio, saves (memory card to file)
 - [ ] M4: SDL3 gamepad with both sticks, rebindable controls
 - [ ] M5: mouse + keyboard aim
@@ -78,4 +78,14 @@ splat calls functions (harmless, never called).
   splat merged through pointer tables.
 - `GetB0Table`/`GetC0Table` return real tables in low RAM whose entries point
   at a fake area (0x4000); calls there are routed back to the HLE BIOS.
-- Not done yet: GTE commands, audio output, memory cards, MDEC video.
+- GTE: full command set from the hardware docs, with flags and the UNR divider.
+- MDEC: RLE + IDCT + YUV decoding for the STR movies (v3 frames, 24-bit).
+- The movie library completes frames from the CD DMA interrupt, which it
+  enables with a byte write to DICR (1F8010F6): sub-word access to 32-bit
+  registers must merge, or streaming stalls/garbles.
+- `config/main.yaml`: the jump table at 0x80011DFC is rodata, so code starts
+  at file offset 0x1648 (still a byte-exact rebuild).
+- The recompiler adds an entry point at every direct `jal` target, and after
+  every `jr`, `j` or `b`, so library stubs and pointer-reached code resolve.
+- Not done yet: sound (SPU + XA), memory cards (next screen after Load Game),
+  vertical display offset (the title is drawn a bit high), CD seek timing.

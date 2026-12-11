@@ -18,7 +18,7 @@ add_library(recomp_game STATIC ${RECOMP_SOURCES})
 target_include_directories(recomp_game PUBLIC ${CMAKE_SOURCE_DIR}/src/runtime ${RECOMP_DIR})
 if(CMAKE_C_COMPILER_ID MATCHES "Clang")
   # Generated code: labels and the register alias are not always used.
-  target_compile_options(recomp_game PRIVATE -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable)
+  target_compile_options(recomp_game PRIVATE -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable -Wno-tautological-compare)
 endif()
 
 add_library(runtime STATIC
