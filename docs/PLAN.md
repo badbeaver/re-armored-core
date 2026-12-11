@@ -20,7 +20,7 @@
    deltas and right-stick input directly; widescreen via projection changes.
 
 ## Milestones
-- [ ] M0: disc extraction, EXE identified, function split builds
+- [ ] M0: disc extraction ✅, EXE identified ✅, overlays mapped ✅, function split builds
 - [ ] M1: recompiler emits C for the main EXE that compiles
 - [ ] M2: boots to title screen (software renderer is fine)
 - [ ] M3: in-mission gameplay, audio, saves (memory card to file)
@@ -35,5 +35,6 @@
 - Main executable is small: 172 KB, text at `0x80011000`, size `0x29800`,
   entry `0x80011E50`. Most of the game code is probably in overlays loaded
   from the `GG/*.T` archives (e.g. `GG/COM/FDAT.T`, `GG/P0..P3/PAxx.T`, likely per-mission).
-  Finding and mapping those overlays is the next M0 task.
+  Overlays mapped: see [overlays.md](overlays.md). All code lives in `GG/COM/FDAT.T`:
+  four engine overlays at `0x8004B418` and about 50 scene modules at `0x801C5208`.
 - Audio: XA streams in `GG/BGM`; FMVs are `.STR` in `GG/STR`.
