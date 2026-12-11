@@ -129,17 +129,15 @@ int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y) {
 }
 
 /* Vertex identity (for frame interpolation, interp.c): each projected vertex gets
- * a key from where its input came from (the address lwc2 loaded VXYn from; or its
- * coordinates if set otherwise) and how often that source was projected since the
- * current drawing list started, so the same vertex of the same object instance
- * gets the same key frame after frame. The renderer finds it by the screen word,
- * as the sub-pixel positions above. Two vertices on the same word in one frame
- * make the word ambiguous (no key). */
+ * a key naming which vertex of which model it is: where its input came from (the
+ * address lwc2 loaded VXYn from, 0 if set otherwise) and its model coordinates.
+ * Copies of one model drawn several times (floor tiles, buildings) share keys;
+ * interp.c tells them apart by position. The renderer finds the key by the screen
+ * word, as the sub-pixel positions above. Two different vertices on the same word
+ * in one drawing list make the word ambiguous (no key). */
 #define KEY_BITS 18
-#define OCC_BITS 15
 #define KEY_AMBIG 0xFFFFFFFFu
 static struct { uint32_t word, gen, key; } vkey[1u << KEY_BITS];
-static struct { uint32_t base, gen, n; } occ[1u << OCC_BITS];
 static uint32_t vgen = 1;
 static uint32_t vsrc[3];        /* lwc2 address of VXY0-2 (0: written otherwise) */
 void gte_vertex_list(void) { vgen++; }
@@ -149,14 +147,8 @@ uint32_t gte_vertex_key(uint32_t word) {
     return vkey[h].key;
 }
 static void vertex_key(uint32_t word, uint32_t src, int32_t vx, int32_t vy, int32_t vz) {
-    uint32_t base = src ? src * 2654435761u : ((uint32_t)vx * 73856093u) ^ ((uint32_t)vy * 19349663u) ^ ((uint32_t)vz * 83492791u) ^ 0x5bd1e995u;
-    uint32_t i = (base * 0x9E3779B1u) >> (32 - OCC_BITS), n = 0;
-    for (int probe = 0; probe < 16; probe++, i = (i + 1) & ((1u << OCC_BITS) - 1)) {
-        if (occ[i].gen != vgen) { occ[i].base = base; occ[i].gen = vgen; occ[i].n = 0; }
-        if (occ[i].base == base) { n = occ[i].n++; break; }
-    }
-    uint32_t key = (base ^ (n * 0x85EBCA6Bu)) * 0xC2B2AE35u;
-    key ^= key >> 16;
+    uint32_t key = src * 2654435761u ^ (uint32_t)vx * 73856093u ^ (uint32_t)vy * 19349663u ^ (uint32_t)vz * 83492791u;
+    key ^= key >> 15; key *= 0x2C1B3C6Du; key ^= key >> 12;
     if (key == 0 || key == KEY_AMBIG) key = 1;
     uint32_t h = (word * 2654435761u) >> (32 - KEY_BITS);
     if (vkey[h].word == word && vkey[h].gen == vgen && vkey[h].key != key) vkey[h].key = KEY_AMBIG;

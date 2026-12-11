@@ -244,19 +244,24 @@ splat calls functions (harmless, never called).
 - interp.c, with gte.c (vertex keys) and glr.c (recording, replay). The game draws a
   picture into one buffer while the other is shown, in two linked lists, and switches
   every 2-3 vblanks (44 pictures per 100 vblanks in the first mission).
-- Vertex identity: rtp() keys each projected vertex by the address lwc2 loaded its VXY
-  from (recompiler: `gte_lwc2`; values if set by mtc2) and the number of times that
-  source was projected since the drawing list started; the key is stored by the screen
-  word (as the sub-pixel positions), and a word two vertices share in one list is
-  dropped. Keys stay valid for 4 lists (the polygons of a picture are drawn in the
-  list after the one that started while they were projected). Model drawers copy SXY
-  through the scratchpad, so the word is the only link from GTE to polygon.
+- Vertex identity: rtp() keys each projected vertex by the model vertex: the address
+  lwc2 loaded its VXY from (recompiler: `gte_lwc2`; 0 if set by mtc2) and its model
+  coordinates. The key is stored by the screen word (as the sub-pixel positions), and
+  a word two different vertices share in one list is dropped. Keys stay valid for 4
+  lists (the polygons of a picture are drawn in the list after the one that started
+  while they were projected). Model drawers copy SXY through the scratchpad, so the
+  word is the only link from GTE to polygon.
+- Copies of one model (floor tiles, buildings) share keys: each vertex is matched to
+  the nearest vertex with its key in the previous picture, within 64 native pixels. A
+  first version told copies apart by draw order (key + occurrence count); on outdoor
+  stages, where the set of drawn tiles changes, tiles were matched to neighbours: they
+  slid with a still camera and opened black gaps while it turned.
 - Coverage in the training mission: about 55% of polygon vertices are matched to the
   previous picture: all 3D models, walls and floor. The rest: the HUD, 2D effects
   placed around one projected point (boost glow, flashes), and a flat panel behind the
   far wall (`AC_INTERP_DEBUG=1` paints polygons without a match magenta; `AC_INTERP_STATS=1`
   prints the shares). Unmatched vertices of a partly matched polygon move with its other
-  vertices; a vertex that moved more than 48 native pixels stays where it is. The offset
+  vertices. The offset
   is decided once per screen word per picture and reused by every polygon sharing that
   word: decided per polygon (a fill-in or a rejected shape in one polygon, not in its
   neighbour), shared vertices split and cracks opened across the floor.

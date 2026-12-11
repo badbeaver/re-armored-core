@@ -496,7 +496,7 @@ static void polygon(void) {
             words[k] = cmd[1 + (shaded ? k * (2 + (textured ? 1 : 0)) : k * (1 + (textured ? 1 : 0)))];
             got[k] = interp_word(words[k], &v[k].dx, &v[k].dy);
             if (!got[k]) {
-                got[k] = interp_offset(gte_vertex_key(words[k]), v[k].hx - g.off_x * S, v[k].hy - g.off_y * S, 48 * S, &v[k].dx, &v[k].dy);
+                got[k] = interp_offset(gte_vertex_key(words[k]), v[k].hx - g.off_x * S, v[k].hy - g.off_y * S, 64 * S, &v[k].dx, &v[k].dy);
                 if (got[k]) interp_word_set(words[k], v[k].dx, v[k].dy);
             }
             if (got[k]) { known++; sx += v[k].dx; sy += v[k].dy; }

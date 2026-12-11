@@ -6,13 +6,17 @@
  * a little on every video frame instead of jumping. This shows the game up to one
  * picture late (at most 2 video frames).
  *
- *  - Vertex identity: the GTE gives each projected vertex a key (gte.c), found
- *    again by the screen word the game copies into its polygons.
- *  - Here: per picture, a table key -> position. When a polygon is drawn, each
- *    vertex with a key known in the previous picture gets that position as an
- *    offset (glr stores it with the vertex). Vertices without one (2D, the HUD,
- *    vertices the game made itself) take the average offset of the polygon's
- *    other vertices, or stay put. Large jumps (cuts, respawns) are not smoothed.
+ *  - Vertex identity: the GTE gives each projected vertex a key naming the model
+ *    vertex (gte.c), found again by the screen word the game copies into its
+ *    polygons. Copies of a model (floor tiles, buildings) share keys.
+ *  - Here: per picture, every keyed vertex's position. When a polygon is drawn,
+ *    each vertex is matched to the nearest vertex with its key in the previous
+ *    picture (within 64 native pixels: further is a jump or a new copy), and
+ *    gets that position as an offset (glr stores it with the vertex). Matching by
+ *    draw order instead moved tiles onto their neighbours' places whenever the set
+ *    of drawn copies changed. Vertices without a match (2D, the HUD, vertices the
+ *    game made itself) take the average offset of the polygon's other vertices,
+ *    or stay put.
  *    An offset is kept per screen word for the picture, so every polygon sharing
  *    a vertex moves it the same way (otherwise cracks open between them).
  *  - A picture starts when the drawing area moves to the other buffer; glr
@@ -28,24 +32,29 @@
 
 int g_interp_on;           /* in effect for this video frame */
 
-#define POS_BITS 16
-typedef struct { uint32_t key, gen; int x, y; } Pos;
-static Pos tab[2][1u << POS_BITS];
+/* Per picture: every keyed vertex drawn, by key (copies of one model share a key). */
+#define HEAD_BITS 15
+#define MAX_ENTRIES 65536
+typedef struct { uint32_t key; int x, y, next; } Entry;
+typedef struct { uint32_t key, gen; int first; } Head;
+static Head heads[2][1u << HEAD_BITS];
+static Entry entries[2][MAX_ENTRIES];
+static int n_entries[2];
 static uint32_t gen_of[2], gen_next = 1;
 static int cur;            /* table of the picture being drawn */
 static int last_area_y = -1;
 static long st_all, st_key, st_prev, st_jump, st_pics;   /* AC_INTERP_STATS=1 */
 
-static Pos *slot(int t, uint32_t key, int make) {
-    uint32_t i = (key * 2654435761u) >> (32 - POS_BITS);
-    for (int probe = 0; probe < 8; probe++, i = (i + 1) & ((1u << POS_BITS) - 1)) {
-        Pos *p = &tab[t][i];
-        if (p->gen != gen_of[t]) {
+static Head *head(int t, uint32_t key, int make) {
+    uint32_t i = (key * 2654435761u) >> (32 - HEAD_BITS);
+    for (int probe = 0; probe < 16; probe++, i = (i + 1) & ((1u << HEAD_BITS) - 1)) {
+        Head *h = &heads[t][i];
+        if (h->gen != gen_of[t]) {
             if (!make) return NULL;
-            p->gen = gen_of[t]; p->key = key;
-            return p;
+            h->gen = gen_of[t]; h->key = key; h->first = -1;
+            return h;
         }
-        if (p->key == key) return p;
+        if (h->key == key) return h;
     }
     return NULL;
 }
@@ -79,6 +88,7 @@ void interp_draw_area(int y) {
     st_pics++;
     cur ^= 1;
     gen_of[cur] = ++gen_next;
+    n_entries[cur] = 0;
     glr_record(y);
 }
 
@@ -86,14 +96,25 @@ int interp_offset(uint32_t key, int x, int y, int limit, float *dx, float *dy) {
     st_all++;
     if (!key) return 0;
     st_key++;
-    Pos *p = slot(cur, key, 1);
-    if (p) { p->x = x; p->y = y; }
-    Pos *q = slot(cur ^ 1, key, 0);
+    Head *h = head(cur, key, 1);
+    if (h && n_entries[cur] < MAX_ENTRIES) {
+        Entry *e = &entries[cur][n_entries[cur]];
+        e->key = key; e->x = x; e->y = y; e->next = h->first;
+        h->first = n_entries[cur]++;
+    }
+    /* the nearest copy of this vertex in the previous picture */
+    Head *q = head(cur ^ 1, key, 0);
     if (!q) return 0;
+    int64_t best = (int64_t)limit * limit + 1;
+    int bx = 0, by = 0;
+    for (int k = q->first; k >= 0; k = entries[cur ^ 1][k].next) {
+        const Entry *e = &entries[cur ^ 1][k];
+        int64_t ex = e->x - x, ey = e->y - y, d = ex * ex + ey * ey;
+        if (d < best) { best = d; bx = (int)ex; by = (int)ey; }
+    }
+    if (best > (int64_t)limit * limit) { st_jump++; return 0; }   /* none near: a jump or a new copy */
     st_prev++;
-    int ox = q->x - x, oy = q->y - y;
-    if (abs(ox) > limit || abs(oy) > limit) { *dx = *dy = 0; st_jump++; return 2; }   /* a jump: shown as is */
-    *dx = (float)ox; *dy = (float)oy;
+    *dx = (float)bx; *dy = (float)by;
     return 1;
 }
 

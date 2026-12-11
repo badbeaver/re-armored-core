@@ -156,7 +156,7 @@ void gte_vertex_list(void);
 extern int g_interp;            /* option: smooth motion (interp.c) */
 extern int g_interp_on;         /* in effect this video frame */
 void interp_draw_area(int y);
-int interp_offset(uint32_t key, int x, int y, int limit, float *dx, float *dy);   /* 0 unknown, 1 known, 2 jumped */
+int interp_offset(uint32_t key, int x, int y, int limit, float *dx, float *dy);   /* 1: matched */
 int interp_word(uint32_t word, float *dx, float *dy);          /* offset already given to this screen word */
 void interp_word_set(uint32_t word, float dx, float dy);
 void interp_vblank(int usable, int shown_y);
