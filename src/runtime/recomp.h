@@ -1,0 +1,131 @@
+/* Interface between recompiled game code and the runtime.
+ *
+ * Every recompiled MIPS function becomes `void name(Cpu *c)`. Registers live in
+ * the Cpu struct; memory accesses go through the inline helpers below, which
+ * take a fast path for main RAM and the scratchpad and call into the runtime
+ * for hardware registers. Calls whose target is not known at recompile time
+ * (function pointers, calls into swappable overlays, BIOS calls) go through
+ * recomp_call / recomp_jump, which look the address up in the function tables
+ * of the modules that are currently loaded.
+ */
+#pragma once
+#include <stdint.h>
+#include <string.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct Cpu {
+    uint32_t r[32];      /* general purpose registers; r[0] is always 0 */
+    uint32_t hi, lo;
+    uint32_t cop0[32];   /* system control coprocessor */
+    uint32_t gte_d[32];  /* GTE data registers */
+    uint32_t gte_c[32];  /* GTE control registers */
+} Cpu;
+
+typedef void (*RecompFunc)(Cpu *c);
+
+typedef struct RecompFuncEntry {
+    uint32_t addr;
+    RecompFunc fn;
+} RecompFuncEntry;
+
+/* ---- memory ------------------------------------------------------------ */
+
+#define PSX_RAM_SIZE     0x200000u  /* 2 MB, mirrored over the first 8 MB */
+#define PSX_SCRATCH_BASE 0x1F800000u
+#define PSX_SCRATCH_SIZE 0x400u
+
+extern uint8_t psx_ram[PSX_RAM_SIZE];
+extern uint8_t psx_scratch[PSX_SCRATCH_SIZE];
+
+/* Hardware registers, BIOS ROM, expansion areas: handled by the runtime. */
+uint32_t io_read(uint32_t addr, int size);
+void io_write(uint32_t addr, uint32_t value, int size);
+
+static inline uint8_t *mem_ptr(uint32_t addr) {
+    uint32_t p = addr & 0x1FFFFFFFu; /* drop KUSEG/KSEG0/KSEG1 bits */
+    if (p < 0x800000u) return &psx_ram[p & (PSX_RAM_SIZE - 1)];
+    if ((p & ~(PSX_SCRATCH_SIZE - 1)) == PSX_SCRATCH_BASE) return &psx_scratch[p & (PSX_SCRATCH_SIZE - 1)];
+    return 0;
+}
+
+static inline uint32_t mem_r32(uint32_t a) {
+    uint8_t *p = mem_ptr(a); uint32_t v;
+    if (!p) return io_read(a, 4);
+    memcpy(&v, p, 4); return v;
+}
+static inline uint32_t mem_r16(uint32_t a) {
+    uint8_t *p = mem_ptr(a); uint16_t v;
+    if (!p) return io_read(a, 2) & 0xFFFF;
+    memcpy(&v, p, 2); return v;
+}
+static inline uint32_t mem_r8(uint32_t a) {
+    uint8_t *p = mem_ptr(a);
+    return p ? *p : (io_read(a, 1) & 0xFF);
+}
+static inline void mem_w32(uint32_t a, uint32_t v) {
+    uint8_t *p = mem_ptr(a);
+    if (p) memcpy(p, &v, 4); else io_write(a, v, 4);
+}
+static inline void mem_w16(uint32_t a, uint32_t v) {
+    uint8_t *p = mem_ptr(a); uint16_t h = (uint16_t)v;
+    if (p) memcpy(p, &h, 2); else io_write(a, v & 0xFFFF, 2);
+}
+static inline void mem_w8(uint32_t a, uint32_t v) {
+    uint8_t *p = mem_ptr(a);
+    if (p) *p = (uint8_t)v; else io_write(a, v & 0xFF, 1);
+}
+
+/* Unaligned word access (lwl/lwr/swl/swr), little-endian R3000 semantics. */
+static inline uint32_t mem_lwl(uint32_t a, uint32_t rt) {
+    uint32_t w = mem_r32(a & ~3u), sh = (3 - (a & 3)) * 8;
+    return (rt & (0x00FFFFFFu >> (24 - sh))) | (w << sh);
+}
+static inline uint32_t mem_lwr(uint32_t a, uint32_t rt) {
+    uint32_t w = mem_r32(a & ~3u), sh = (a & 3) * 8;
+    return (rt & ~(0xFFFFFFFFu >> sh)) | (w >> sh);
+}
+static inline void mem_swl(uint32_t a, uint32_t rt) {
+    uint32_t w = mem_r32(a & ~3u), sh = (3 - (a & 3)) * 8;
+    mem_w32(a & ~3u, (w & ~(0xFFFFFFFFu >> sh)) | (rt >> sh));
+}
+static inline void mem_swr(uint32_t a, uint32_t rt) {
+    uint32_t w = mem_r32(a & ~3u), sh = (a & 3) * 8;
+    mem_w32(a & ~3u, (w & ~(0xFFFFFFFFu << sh)) | (rt << sh));
+}
+
+/* ---- arithmetic with MIPS-defined edge cases ----------------------------- */
+
+static inline void cpu_div(Cpu *c, uint32_t a, uint32_t b) {
+    int32_t n = (int32_t)a, d = (int32_t)b;
+    if (d == 0) { c->lo = n >= 0 ? 0xFFFFFFFFu : 1u; c->hi = a; }
+    else if (n == INT32_MIN && d == -1) { c->lo = 0x80000000u; c->hi = 0; }
+    else { c->lo = (uint32_t)(n / d); c->hi = (uint32_t)(n % d); }
+}
+static inline void cpu_divu(Cpu *c, uint32_t a, uint32_t b) {
+    if (b == 0) { c->lo = 0xFFFFFFFFu; c->hi = a; }
+    else { c->lo = a / b; c->hi = a % b; }
+}
+
+/* ---- runtime services called by generated code -------------------------- */
+
+void recomp_call(Cpu *c, uint32_t addr);   /* call by address (returns) */
+void recomp_jump(Cpu *c, uint32_t addr);   /* jump by address (tail position) */
+void recomp_syscall(Cpu *c, uint32_t pc);
+void recomp_break(Cpu *c, uint32_t pc, uint32_t code);
+void recomp_invalid(Cpu *c, uint32_t pc, uint32_t word);
+
+void cop0_mtc0(Cpu *c, int reg, uint32_t v);
+void cop0_rfe(Cpu *c);
+
+uint32_t gte_mfc2(Cpu *c, int reg);
+uint32_t gte_cfc2(Cpu *c, int reg);
+void gte_mtc2(Cpu *c, int reg, uint32_t v);
+void gte_ctc2(Cpu *c, int reg, uint32_t v);
+void gte_cmd(Cpu *c, uint32_t op);
+
+#ifdef __cplusplus
+}
+#endif

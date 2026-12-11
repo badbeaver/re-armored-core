@@ -18,7 +18,7 @@ options:
   o_as_suffix: True
   use_legacy_include_asm: False
   section_order: [".rodata", ".text", ".data", ".bss"]
-  symbol_addrs_path: [../../../config/symbols.main.txt]
+  symbol_addrs_path: [../../../config/symbols.main.txt, ../../../config/symbols.ov205.txt]
   undefined_funcs_auto_path: undefined_funcs_auto.txt
   undefined_syms_auto_path: undefined_syms_auto.txt
   subalign: 2

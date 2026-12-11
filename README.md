@@ -31,4 +31,12 @@ Split the code into functions and check the split rebuilds the originals exactly
 wsl -d Ubuntu -- bash tools/split_build.sh main engine205
 ```
 
+Recompile to C, build, and run the test boot:
+
+```powershell
+.\.venv\Scripts\python -I tools\recomp\recomp.py src\recomp\generated main:build/split/main/asm:resident ov205:build/split/engine205/asm
+tools\build.cmd debug
+.\build\clang-cl\Debug\acrecomp.exe --boot build\disc\SCES_008.42
+```
+
 Status: early tooling. See [docs/PLAN.md](docs/PLAN.md).

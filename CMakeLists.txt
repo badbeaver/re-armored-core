@@ -6,8 +6,26 @@ set(CMAKE_CXX_STANDARD 20)
 
 find_package(SDL3 CONFIG REQUIRED)
 
+# Recompiled game code. Generated from the user's disc by tools/recomp/recomp.py
+# into src/recomp/generated (git-ignored); see README.
+set(RECOMP_DIR ${CMAKE_SOURCE_DIR}/src/recomp/generated)
+file(GLOB RECOMP_SOURCES CONFIGURE_DEPENDS ${RECOMP_DIR}/*.c)
+if(NOT RECOMP_SOURCES)
+  message(FATAL_ERROR "No recompiled sources in ${RECOMP_DIR}. Run tools/recomp/recomp.py first (see README).")
+endif()
+
+add_library(recomp_game STATIC ${RECOMP_SOURCES})
+target_include_directories(recomp_game PUBLIC ${CMAKE_SOURCE_DIR}/src/runtime ${RECOMP_DIR})
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+  # Generated code: labels and the register alias are not always used.
+  target_compile_options(recomp_game PRIVATE -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable)
+endif()
+
+add_library(runtime STATIC src/runtime/runtime.c)
+target_link_libraries(runtime PUBLIC recomp_game)
+
 add_executable(acrecomp src/main.c)
-target_link_libraries(acrecomp PRIVATE SDL3::SDL3)
+target_link_libraries(acrecomp PRIVATE runtime SDL3::SDL3)
 
 # Copy SDL3.dll next to the executable.
 add_custom_command(TARGET acrecomp POST_BUILD
