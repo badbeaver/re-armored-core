@@ -17,12 +17,12 @@ uint32_t io_read(uint32_t addr, int size) {
     if (a >= 0x1F801000 && a < 0x1F801024) v = memctl[(a - 0x1F801000) >> 2];
     else if (a >= 0x1F801040 && a < 0x1F801060) v = (a & 0xF) == 4 ? sio_stat : (a & 0xF) == 0 ? 0xFF : 0;
     else if (a == 0x1F801060) v = ram_size;
-    else if (a == 0x1F801070 || a == 0x1F801074) v = irq_read(a);
-    else if (a >= 0x1F801080 && a < 0x1F801100) v = dma_read(a);
+    else if (a >= 0x1F801070 && a < 0x1F801078) v = irq_read(a & ~3u);
+    else if (a >= 0x1F801080 && a < 0x1F801100) v = dma_read(a & ~3u);
     else if (a >= 0x1F801100 && a < 0x1F801130) v = timer_read(a);
     else if (a >= 0x1F801800 && a < 0x1F801804) v = cdrom_read(a);
-    else if (a == 0x1F801810 || a == 0x1F801814) v = gpu_read(a);
-    else if (a == 0x1F801824) v = 0x80040000; /* MDEC status: FIFO empty, idle */
+    else if (a >= 0x1F801810 && a < 0x1F801818) v = gpu_read(a & ~3u);
+    else if (a >= 0x1F801820 && a < 0x1F801828) v = mdec_read(a & ~3u);
     else if (a >= 0x1F801C00 && a < 0x1F802000) {
         v = spu_read(a & ~1u);
         if (size == 4) v |= spu_read((a & ~1u) + 2) << 16;
@@ -39,8 +39,24 @@ uint32_t io_read(uint32_t addr, int size) {
     return v;
 }
 
+/* Byte/halfword writes to 32-bit registers: merge with the current value.
+ * Acknowledge bits (I_STAT, DICR flags) outside the written bytes are left alone. */
+static int merge_partial(uint32_t a, uint32_t *v, int size) {
+    if (size == 4) return 0;
+    uint32_t shift = (a & 3) * 8, mask = (size == 1 ? 0xFFu : 0xFFFFu) << shift;
+    uint32_t base = a & ~3u, nv = (*v << shift) & mask, cur;
+    if (base == 0x1F801070) cur = 0xFFFFFFFFu;                       /* I_STAT: 1 = keep */
+    else if (base == 0x1F801074) cur = io_read(base | 0x80000000u, 4);
+    else if (base == 0x1F8010F4) cur = dma_read(base) & 0x00FFFFFFu; /* DICR: don't ack */
+    else if (base >= 0x1F801080 && base < 0x1F801100) cur = dma_read(base);
+    else return 0;
+    *v = (cur & ~mask) | nv;
+    return 1;
+}
+
 void io_write(uint32_t addr, uint32_t v, int size) {
     uint32_t a = addr & 0x1FFFFFFF;
+    if (merge_partial(a, &v, size)) a &= ~3u;
     if (a >= 0x1F801000 && a < 0x1F801024) memctl[(a - 0x1F801000) >> 2] = v;
     else if (a >= 0x1F801040 && a < 0x1F801060) { /* SIO: controllers not connected yet */ }
     else if (a == 0x1F801060) ram_size = v;
@@ -49,7 +65,7 @@ void io_write(uint32_t addr, uint32_t v, int size) {
     else if (a >= 0x1F801100 && a < 0x1F801130) timer_write(a, v);
     else if (a >= 0x1F801800 && a < 0x1F801804) cdrom_write(a, v);
     else if (a == 0x1F801810 || a == 0x1F801814) gpu_write(a, v);
-    else if (a == 0x1F801820 || a == 0x1F801824) { /* MDEC: FMV decoding later */ }
+    else if (a == 0x1F801820 || a == 0x1F801824) mdec_write(a, v);
     else if (a >= 0x1F801C00 && a < 0x1F802000) {
         uint32_t off = ((a & ~1u) - 0x1F801C00) >> 1;
         if (off < 0x200) spu_regs[off] = (uint16_t)v;

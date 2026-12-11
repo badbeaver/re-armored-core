@@ -44,6 +44,13 @@ void bios_call(Cpu *c, uint32_t table);
 void bios_syscall(Cpu *c);
 void bios_take_irq(Cpu *c);
 void bios_vblank(void);
+void mdec_data_in(uint32_t w);
+uint32_t mdec_data_out(void);
+uint32_t mdec_out_available(void);
+int mdec_busy(void);
+uint32_t mdec_read(uint32_t addr);
+void mdec_write(uint32_t addr, uint32_t v);
+void dma_mdec_output_ready(void);
 int bios_fake_call(Cpu *c, uint32_t addr);
 
 /* DMA. */

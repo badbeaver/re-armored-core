@@ -1,4 +1,4 @@
-/* DMA controller: channels 2 (GPU), 3 (CD-ROM), 4 (SPU), 6 (ordering table clear).
+/* DMA controller: channels 0/1 (MDEC in/out), 2 (GPU), 3 (CD-ROM), 4 (SPU), 6 (ordering table clear).
  * Transfers complete instantly; the completion interrupt is raised shortly after. */
 #include "hw.h"
 
@@ -40,6 +40,8 @@ static uint32_t words_in_block(int n) {
 
 static void run(int n) {
     Chan *d = &ch[n];
+    /* MDEC output waits until the decoder has produced enough words. */
+    if (n == 1 && mdec_out_available() < words_in_block(1) && mdec_busy()) return;
     uint32_t sync = (d->chcr >> 9) & 3, from_ram = d->chcr & 1;
     int step = (d->chcr & 2) ? -4 : 4;
     uint32_t addr = d->madr & 0x1FFFFC;
@@ -73,8 +75,12 @@ static void run(int n) {
             mem_w32(addr, cdrom_dma_word());
         } else if (n == 4) {
             if (!from_ram) mem_w32(addr, 0); /* SPU RAM not emulated yet */
+        } else if (n == 0) {
+            if (from_ram) mdec_data_in(mem_r32(addr));
+        } else if (n == 1) {
+            if (!from_ram) mem_w32(addr, mdec_data_out());
         } else {
-            if (!from_ram) mem_w32(addr, 0); /* MDEC not emulated yet */
+            if (!from_ram) mem_w32(addr, 0);
         }
     }
     if (!from_ram) overlay_ram_written(0x80000000u | start, count * 4);
@@ -116,4 +122,9 @@ void dma_write(uint32_t addr, uint32_t v) {
         }
         break;
     }
+}
+
+/* Called by the MDEC when new output is ready: resume a waiting channel 1 transfer. */
+void dma_mdec_output_ready(void) {
+    if (ch[1].chcr & 0x01000000u) run(1);
 }

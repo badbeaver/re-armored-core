@@ -388,6 +388,7 @@ uint32_t gpu_gpuread(void) {
 }
 
 static void gp1(uint32_t w) {
+    if (((w >> 24) & 0x3F) >= 3) TRACE("[gpu] GP1 %08X\n", w);
     uint32_t op = (w >> 24) & 0x3F;
     switch (op) {
     case 0x00:

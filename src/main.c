@@ -5,11 +5,14 @@
  *     --headless       no window
  *     --frames N       exit after N video frames
  *     --dump FILE.bmp  save the last frame when exiting
+ *     --shots N        with --dump, also save FILE-NNNNN.bmp every N frames
+ *     --press F:BTN    hold pad button BTN (start, cross, up, ...) for 6 frames from frame F
  *     --trace          log hardware and BIOS activity
  */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 void runtime_init(void);
@@ -18,6 +21,8 @@ int runtime_boot(const char *exe_path, const char *cue_path);
 
 extern int g_headless, g_frame_limit, g_trace;
 extern const char *g_dump_path;
+extern int g_shot_every;
+int host_add_press(const char *spec);
 
 int main(int argc, char **argv) {
     const char *exe = NULL, *cue = NULL;
@@ -29,6 +34,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--headless")) g_headless = 1;
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) g_frame_limit = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) g_dump_path = argv[++i];
+        else if (!strcmp(argv[i], "--shots") && i + 1 < argc) g_shot_every = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--press") && i + 1 < argc) {
+            if (!host_add_press(argv[++i])) { fprintf(stderr, "bad --press %s\n", argv[i]); return 2; }
+        }
         else if (!strcmp(argv[i], "--trace")) g_trace = 1;
     }
 

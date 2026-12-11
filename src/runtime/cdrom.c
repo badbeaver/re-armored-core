@@ -23,7 +23,15 @@ static int setloc_pending;
 static int reading, busy;
 static uint8_t sector[SECTOR_RAW];
 static uint8_t data_buf[SECTOR_RAW]; static int data_len, data_pos;
-static int sector_ready;
+static int sector_ready;            /* cur_sector holds the sector of the last INT1 */
+static uint8_t cur_sector[SECTOR_RAW];
+
+/* Data sectors read but not yet announced with INT1. The drive buffers a few;
+ * when the game falls behind, the oldest are lost, as on hardware. Each INT1
+ * hands over exactly one sector, so a late acknowledge can't mix them up. */
+#define SECQ 4
+static uint8_t secq[SECQ][SECTOR_RAW];
+static int secq_head, secq_n;
 static uint8_t last_header[8];
 
 /* queued interrupts: delivered one at a time, each after the previous is acked */
@@ -87,9 +95,12 @@ static void push(uint8_t type, const uint8_t *bytes, int len, uint64_t delay) {
 
 static uint64_t deliver_at;
 
+static uint64_t data_int_at;
+
 static void schedule(void) {
     uint64_t t = UINT64_MAX;
     if (qlen && (int_flag & 7) == 0) t = deliver_at;
+    else if (secq_n && (int_flag & 7) == 0 && data_int_at < t) t = data_int_at;
     if (reading && next_read_time < t) t = next_read_time;
     if (t != UINT64_MAX) sched_set(EV_CDROM, t);
     else sched_clear(EV_CDROM);
@@ -106,6 +117,16 @@ static void deliver_next(void) {
     if (qlen) deliver_at = sys_now() + queue[0].delay;
 }
 
+/* Announce the oldest buffered data sector with INT1. */
+static void deliver_data(void) {
+    memcpy(cur_sector, secq[secq_head], SECTOR_RAW);
+    secq_head = (secq_head + 1) % SECQ; secq_n--;
+    sector_ready = 1;
+    resp[0] = stat; resp_len = 1; resp_pos = 0;
+    int_flag = (int_flag & ~7) | 1;
+    update_irq();
+}
+
 void cdrom_event(void) {
     uint64_t now = sys_now();
     if (qlen && (int_flag & 7) == 0 && now >= deliver_at) deliver_next();
@@ -115,18 +136,14 @@ void cdrom_event(void) {
         int is_audio = (mode & 0x40) && (sector[18] & 0x04); /* XA audio goes to the SPU */
         read_lba++;
         if (!is_audio) {
-            sector_ready = 1;
             stat = 0x22;
-            uint8_t s = stat;
-            if ((int_flag & 7) == 0 && qlen == 0) {
-                resp[0] = s; resp_len = 1; resp_pos = 0;
-                int_flag = (int_flag & ~7) | 1;
-                update_irq();
-            } else if (qlen < 8) {
-                push(1, &s, 1, 0);
-            }
+            if (secq_n == SECQ) { secq_head = (secq_head + 1) % SECQ; secq_n--; } /* overrun */
+            memcpy(secq[(secq_head + secq_n) % SECQ], sector, SECTOR_RAW);
+            secq_n++;
+            if (secq_n == 1) data_int_at = now;
         }
     }
+    if (secq_n && qlen == 0 && (int_flag & 7) == 0 && now >= data_int_at) deliver_data();
     schedule();
 }
 
@@ -143,19 +160,19 @@ static void command(uint8_t c) {
         r[0] = stat; push(3, r, 1, 0); break;
     case 0x06: case 0x1B:                                                       /* ReadN / ReadS */
         if (setloc_pending) { read_lba = setloc_lba; setloc_pending = 0; }
-        reading = 1; stat = 0x22; sector_ready = 0;
+        reading = 1; stat = 0x22; sector_ready = 0; secq_n = 0;
         r[0] = stat; push(3, r, 1, 0);
         next_read_time = sys_now() + first + read_period();
         break;
     case 0x07: r[0] = stat; push(3, r, 1, 0); stat = 0x02; r[0] = stat; push(2, r, 1, 100000); break; /* MotorOn */
-    case 0x08: r[0] = stat; push(3, r, 1, 0); reading = 0; stat = 0x00; r[0] = stat; push(2, r, 1, 100000); break; /* Stop */
+    case 0x08: r[0] = stat; push(3, r, 1, 0); reading = 0; secq_n = 0; stat = 0x00; r[0] = stat; push(2, r, 1, 100000); break; /* Stop */
     case 0x09:                                                                  /* Pause */
         r[0] = stat; push(3, r, 1, 0);
-        reading = 0; stat = 0x02;
+        reading = 0; secq_n = 0; stat = 0x02;
         r[0] = stat; push(2, r, 1, 70000);
         break;
     case 0x0A:                                                                  /* Init */
-        mode = 0; reading = 0; stat = 0x02;
+        mode = 0; reading = 0; secq_n = 0; stat = 0x02;
         r[0] = stat; push(3, r, 1, 0); push(2, r, 1, 80000);
         break;
     case 0x0B: case 0x0C: case 0x0D: r[0] = stat; push(3, r, 1, 0); break;     /* Mute, Demute, Setfilter */
@@ -176,7 +193,7 @@ static void command(uint8_t c) {
     }
     case 0x15: case 0x16:                                                       /* SeekL / SeekP */
         if (setloc_pending) { read_lba = setloc_lba; setloc_pending = 0; }
-        reading = 0; stat = 0x42; r[0] = stat; push(3, r, 1, 0);
+        reading = 0; secq_n = 0; stat = 0x42; r[0] = stat; push(3, r, 1, 0);
         stat = 0x02; r[0] = stat; push(2, r, 1, 150000);
         break;
     case 0x19:                                                                  /* Test */
@@ -228,8 +245,8 @@ void cdrom_write(uint32_t addr, uint32_t v) {
     case 0 * 4 + 3: /* request register */
         if (b & 0x80) {
             if (sector_ready && data_pos >= data_len) {
-                if (mode & 0x20) { memcpy(data_buf, sector + 12, 0x924); data_len = 0x924; }
-                else { memcpy(data_buf, sector + 24, 0x800); data_len = 0x800; }
+                if (mode & 0x20) { memcpy(data_buf, cur_sector + 12, 0x924); data_len = 0x924; }
+                else { memcpy(data_buf, cur_sector + 24, 0x800); data_len = 0x800; }
                 data_pos = 0;
                 sector_ready = 0;
             }
@@ -241,7 +258,11 @@ void cdrom_write(uint32_t addr, uint32_t v) {
     case 1 * 4 + 3:
         int_flag &= (uint8_t)~(b & 0x1F);
         if (b & 0x40) nparams = 0;
-        if ((int_flag & 7) == 0) { resp_len = resp_pos = 0; if (qlen) deliver_at = sys_now() + 2000; }
+        if ((int_flag & 7) == 0) {
+            resp_len = resp_pos = 0;
+            if (qlen) deliver_at = sys_now() + 2000;
+            else if (secq_n) data_int_at = sys_now() + 2000;
+        }
         schedule();
         break;
     default: break; /* audio volume registers */

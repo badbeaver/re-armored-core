@@ -2,6 +2,7 @@
 #include "hw.h"
 
 #include <SDL3/SDL.h>
+#include <string.h>
 
 static SDL_Window *win;
 static SDL_Renderer *ren;
@@ -14,6 +15,22 @@ int g_headless;
 int g_frame_limit;           /* exit after this many frames (0 = no limit) */
 const char *g_dump_path;     /* write the final frame here as BMP */
 static int frame_count;
+int g_shot_every;            /* with g_dump_path: also save FILE-NNNNN.bmp every N frames */
+
+/* Scripted input for headless tests: --press FRAME:BUTTON holds BUTTON for 6 frames. */
+#define MAX_PRESSES 64
+static struct { int frame; int bit; } presses[MAX_PRESSES];
+static int n_presses;
+
+int host_add_press(const char *spec) {
+    static const char *names[16] = {"select", "l3", "r3", "start", "up", "right", "down", "left",
+                                    "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"};
+    int frame; char name[16];
+    if (n_presses >= MAX_PRESSES || sscanf(spec, "%d:%15s", &frame, name) != 2) return 0;
+    for (int b = 0; b < 16; b++)
+        if (!strcmp(name, names[b])) { presses[n_presses].frame = frame; presses[n_presses].bit = b; n_presses++; return 1; }
+    return 0;
+}
 
 static void ensure_window(int w, int h) {
     if (g_headless) return;
@@ -31,10 +48,13 @@ static void ensure_window(int w, int h) {
     }
 }
 
-static void dump_bmp(void) {
-    if (!g_dump_path) return;
+static void save_bmp(const char *path) {
     SDL_Surface *s = SDL_CreateSurfaceFrom(last_w, last_h, SDL_PIXELFORMAT_XBGR8888, frame_rgba, last_w * 4);
-    if (s) { SDL_SaveBMP(s, g_dump_path); SDL_DestroySurface(s); }
+    if (s) { SDL_SaveBMP(s, path); SDL_DestroySurface(s); }
+}
+
+static void dump_bmp(void) {
+    if (g_dump_path) save_bmp(g_dump_path);
 }
 
 void host_present(const uint16_t *vram_base, int x, int y, int w, int h, int rgb24, int enabled) {
@@ -59,6 +79,7 @@ void host_present(const uint16_t *vram_base, int x, int y, int w, int h, int rgb
     }
     last_w = w; last_h = h;
     frame_count++;
+    TRACE("[frame] %d\n", frame_count);
     if (!g_headless) {
         ensure_window(w, h);
         SDL_SetRenderLogicalPresentation(ren, w, h > 256 ? h / 2 : h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
@@ -66,6 +87,13 @@ void host_present(const uint16_t *vram_base, int x, int y, int w, int h, int rgb
         SDL_RenderClear(ren);
         SDL_RenderTexture(ren, tex, NULL, NULL);
         SDL_RenderPresent(ren);
+    }
+    if (g_dump_path && g_shot_every && frame_count % g_shot_every == 0) {
+        char path[512];
+        const char *dot = strrchr(g_dump_path, '.');
+        int stem = dot ? (int)(dot - g_dump_path) : (int)strlen(g_dump_path);
+        snprintf(path, sizeof path, "%.*s-%05d.bmp", stem, g_dump_path, frame_count);
+        save_bmp(path);
     }
     if (g_frame_limit && frame_count >= g_frame_limit) {
         dump_bmp();
@@ -85,7 +113,12 @@ int host_poll(void) {
 
 /* Keyboard to PS1 digital pad (active-low bits). Gamepad and remapping come in M4. */
 uint16_t host_pad_buttons(int port) {
-    if (port != 0 || g_headless) return 0xFFFF;
+    if (port != 0) return 0xFFFF;
+    uint16_t scripted = 0xFFFF;
+    for (int i = 0; i < n_presses; i++)
+        if (frame_count >= presses[i].frame && frame_count < presses[i].frame + 6)
+            scripted &= (uint16_t)~(1u << presses[i].bit);
+    if (g_headless) return scripted;
     const bool *k = SDL_GetKeyboardState(NULL);
     static const struct { SDL_Scancode key; int bit; } map[] = {
         {SDL_SCANCODE_BACKSPACE, 0},  /* Select */
@@ -100,7 +133,7 @@ uint16_t host_pad_buttons(int port) {
         {SDL_SCANCODE_S, 14},         /* Cross */
         {SDL_SCANCODE_A, 15},         /* Square */
     };
-    uint16_t b = 0xFFFF;
+    uint16_t b = scripted;
     for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
         if (k[map[i].key]) b &= (uint16_t)~(1u << map[i].bit);
     return b;
