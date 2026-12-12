@@ -135,7 +135,7 @@ static inline uint16_t rgb15(int r, int gg, int b) {
 /* ---- triangle rasteriser ------------------------------------------------------- */
 
 /* hx, hy: position in hi-res pixels (x * S unless a sub-pixel one is known) */
-typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy, dx, dy, q; } Vtx;   /* dx, dy: interp.c; q: 1 / depth, 0: unknown */
+typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy, dx, dy, z, q; } Vtx;   /* dx, dy, z: interp.c; q: 1 / depth, 0: unknown */
 
 typedef struct {
     int shaded, textured, raw, semi, semi_mode;
@@ -448,7 +448,7 @@ static void gl_triangle(const Vtx *a, const Vtx *b, const Vtx *c, const Prim *p)
          * should meet can overlap by a sliver, which additive blending shows as a seam */
         o[i].fx = (float)vs[i]->hx; o[i].fy = (float)vs[i]->hy; o[i].u = vs[i]->u; o[i].v = vs[i]->v;
         o[i].r = vs[i]->r; o[i].g = vs[i]->g; o[i].b = vs[i]->b;
-        o[i].dx = vs[i]->dx; o[i].dy = vs[i]->dy; o[i].q = vs[i]->q;
+        o[i].dx = vs[i]->dx; o[i].dy = vs[i]->dy; o[i].z = vs[i]->z; o[i].q = vs[i]->q;
     }
     GlrPrim q = gl_prim(p->textured, p->raw, p->shaded, p->semi, p->semi_mode, p->tpx, p->tpy, p->depth, p->clut_x, p->clut_y);
     q.seam = p->seam;
@@ -556,10 +556,17 @@ static void polygon(void) {
         /* The offset belongs to the position: decided the first time a vertex is drawn
          * there in this picture and reused by every polygon sharing it, so
          * neighbouring polygons keep meeting (no cracks). */
-        int known = 0, got[4] = {0};
-        float sx = 0, sy = 0;
+        int known = 0, got[4] = {0}, fixed = 0;
+        float sx = 0, sy = 0, sz = 0;
+        /* fixed scenery moves with the camera */
+        for (int k = 0; k < n; k++)
+            if (exact[k] && (v[k].z = interp_depth(cmd_tag[1 + k * (1 + !!shaded + !!textured)], pos[k][0], pos[k][1])) > 0) { fixed++; sz += 1 / v[k].z; }
+        if (fixed >= n - 1) {   /* a corner the game made itself: as deep as the others */
+            for (int k = 0; k < n; k++) if (v[k].z <= 0) v[k].z = (float)fixed / sz;
+            known = n;
+        } else for (int k = 0; k < n; k++) v[k].z = 0;
         for (int k = 0; k < n; k++) {
-            if (!exact[k]) continue;
+            if (!exact[k] || v[k].z > 0) continue;
             int c = 1 + k * (1 + !!shaded + !!textured);
             float kx, ky;
             int known_pos = interp_known(pos[k][0], pos[k][1], &kx, &ky);
@@ -571,7 +578,8 @@ static void polygon(void) {
                 interp_known_set(pos[k][0], pos[k][1], v[k].dx, v[k].dy);
             if (got[k]) { known++; sx += v[k].dx; sy += v[k].dy; }
         }
-        if (known < n - 1) {
+        if (v[0].z > 0) {
+        } else if (known < n - 1) {
             /* 2D, or new in this picture: stays */
             for (int k = 0; k < n; k++) v[k].dx = v[k].dy = 0;
             known = 0;
@@ -597,11 +605,15 @@ static void polygon(void) {
     if (seam < 0) { const char *e = getenv("AC_SEAM"); seam = e ? atoi(e) : 1; }
     int border = (hv || use_gl) && seam && g_subpixel && big && fits && !tint && !hud_anchor(&anchor);
     for (int k = 0; k < n; k++) border = border && exact[k];
-    if (border && (!p.semi || (use_gl && p.semi_mode == 0))) {
+    /* Glowing (adding) layers only on scenery: not explosions and shots, which overlap. */
+    int scenery = 0;
+    if (border && p.semi && p.semi_mode != 0 && p.semi_mode != 2 && use_gl)
+        for (int k = 0; k < n; k++) scenery += interp_depth(cmd_tag[1 + k * (1 + !!shaded + !!textured)], pos[k][0], pos[k][1]) > 0;
+    if (border && (!p.semi || (use_gl && (p.semi_mode == 0 || scenery == n)))) {
         p.seam = p.semi ? GLR_BORDER : 0;
         /* The game's own misfits are up to a native pixel wide. Solid: as little as closes
          * nearly all, since it also widens outlines; see-through ones only fill gaps. */
-        seam_borders(v, quad, p.semi ? (S * 5 + 7) / 8 : (S + 2) / 4 > 1 ? (S + 2) / 4 : 1, &p);
+        seam_borders(v, quad, scenery ? (S + 1) / 2 : p.semi ? (S * 5 + 7) / 8 : (S + 2) / 4 > 1 ? (S + 2) / 4 : 1, &p);
         p.seam = p.semi ? GLR_BODY : 0;
     }
     if (hv) {

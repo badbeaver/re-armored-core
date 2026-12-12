@@ -158,7 +158,13 @@ void gte_precise_frame(void);
 
 extern int g_interp;            /* option: smooth motion (interp.c) */
 extern int g_interp_on;         /* in effect this video frame */
+extern int g_track;             /* objects' matrices are followed (smooth motion, or borders on scenery) */
 void interp_draw_area(int y);
+/* a new instance (see gte.c): its matrix (16 bits: 4096 = 1), translation, the projection,
+ * and its first vertex: where it came from and its coordinates */
+void interp_instance(uint32_t inst, const int r[9], const int32_t t[3], int h, int32_t ofx, int32_t ofy, float xscale,
+                     uint32_t src, const int32_t v[3]);
+float interp_depth(uint32_t tag, int32_t x, int32_t y);   /* fixed scenery: depth in world units; 0: not known to be */
 void join_draw_area(int y);     /* the drawing area moved: maybe a new picture */
 int interp_position(uint32_t word, uint32_t tag, int big, int32_t *x, int32_t *y);   /* exact (16.16), joined with neighbours */
 uint32_t interp_projected(uint32_t word, uint32_t key, uint32_t inst, int32_t x, int32_t y, int32_t unit);   /* from the GTE, 16.16; returns its tag */

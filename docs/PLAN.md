@@ -61,6 +61,11 @@
   but draws a new picture only every 2-3 frames (about 20 Hz); with `smooth_motion` the
   frames in between show the 3D part of the way to its next position (GPU renderer above
   1x, missions; see the smooth motion notes).
+- [ ] Bug (reported, not looked into): after closing the F1 menu the game sometimes stays
+  muted. The sound is paused and resumed in host.c set_overlay / set_paused.
+- [ ] Bug (reported, not looked into): the weapon display sometimes shows a weapon other
+  than the equipped one. First check whether the original does it too (1x, smooth motion
+  and the other enhancements off).
 
 ## Findings so far (M0)
 - Disc: **SCES-00842** (Europe, PAL; English, French, German, Italian, plus files tagged `RU`).
@@ -304,9 +309,26 @@ splat calls functions (harmless, never called).
   game's own clear colour, and the real picture is put only where nothing was drawn
   (stencil), so a gap between moved polygons does not show. Starting from the real
   picture blended water onto itself: the sea flickered between brightness 38 and 51.
-- Left over: a floor tile is now and then still matched to a neighbouring copy (a faint
-  edge for one frame). If it matters: solve the camera's movement between pictures from
-  the GTE matrices of the instances and pair static copies by it.
+- Fixed scenery does not use that matching. Near the camera a floor corner moves further
+  than 64 pixels between pictures, neighbours got different answers, and dark lines
+  flashed across the floor (worst at the centre of the training arena). Now interp.c
+  solve_camera works out the camera's movement D from the objects' matrices, and the
+  replay projects scenery from a camera part of the way back (glr.c move_fixed), so what
+  touches keeps touching. Moving things keep the matching above.
+- What the matrices look like: near ground is assembled in the scratchpad (VXY loaded from
+  1F8000xx) and drawn with the bare camera rotation, which gives D's rotation. It is at
+  1/4 size without its matrix showing that (measured, `ground`). Far tiles have matrices
+  of length 1/8 or 1/4; rounding puts them ~40 units off at 10000, which matters when a
+  tile switches between its near and far form. Matrices are ~0.2% off a pure rotation,
+  so D is made with the true inverse. The sky has a fixed translation: not scenery.
+- Under the new picture the replay first draws the previous one's scenery from the same
+  camera: the strip at the screen's edge when turning, a trench wall just stepped past.
+- The trench floor glows: two adding layers (blend modes 1 and 3) over a darker surface. A gap
+  in them is a dark line, also in the game's own pictures where near and far tiles meet.
+  They get borders like water does, with stencil bits per blend mode; only on scenery, as
+  explosions and shots overlap by design.
+- `AC_GAPS=1` leaves gaps in in-between frames magenta too. It cannot show gaps in the
+  glow. Walking round the arena's centre at 8x: 701 -> 12 magenta pixels per frame.
 - Coverage in the training mission: about 55% of polygon vertices are matched to the
   previous picture: all 3D models, walls and floor. The rest: the HUD, 2D effects
   placed around one projected point (boost glow, flashes), and a flat panel behind the

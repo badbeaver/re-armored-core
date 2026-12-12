@@ -417,7 +417,8 @@ static void upload_dirty(void) {
 typedef struct { int blend, split, x0, y0, x1, y1, seam; } State;
 static State cur, want;
 static GV *verts;
-static float *deltas;           /* per vertex: dx, dy (frame interpolation) */
+static float *deltas;           /* per vertex: dx, dy, z (frame interpolation) */
+#define ND 3
 static int n_verts, cap_verts;
 
 /* ---- recording (frame interpolation) ----------------------------------------------- */
@@ -427,8 +428,11 @@ typedef struct {
     int y, valid;
     RecOp *ops; int n_ops, cap_ops;
     GV *v; float *d; int n_v, cap_v;
+    GlrCamera cam;
+    unsigned seq;               /* counts pictures */
 } Rec;
-static Rec recs[2];
+static Rec recs[3];            /* the one being recorded, the shown one and the one before that */
+static unsigned rec_seq = 1;
 static Rec *rec;                /* being recorded (NULL: none) */
 #define REC_MAX_VERTS (1 << 20)
 
@@ -443,10 +447,10 @@ static void rec_batch(void) {
     if (rec->n_v + n_verts > rec->cap_v) {
         rec->cap_v = (rec->n_v + n_verts) * 2;
         rec->v = realloc(rec->v, sizeof(GV) * (size_t)rec->cap_v);
-        rec->d = realloc(rec->d, sizeof(float) * 2 * (size_t)rec->cap_v);
+        rec->d = realloc(rec->d, sizeof(float) * ND * (size_t)rec->cap_v);
     }
     memcpy(rec->v + rec->n_v, verts, sizeof(GV) * (size_t)n_verts);
-    memcpy(rec->d + 2 * rec->n_v, deltas, sizeof(float) * 2 * (size_t)n_verts);
+    memcpy(rec->d + ND * rec->n_v, deltas, sizeof(float) * ND * (size_t)n_verts);
     RecOp *o = rec_op();
     o->fill = 0; o->st = cur; o->first = rec->n_v; o->count = n_verts;
     rec->n_v += n_verts;
@@ -471,15 +475,17 @@ static void set_blend(int mode) {
 
 /* Stencil: GLR_BORDER / GLR_BODY where the last large semi-transparent polygon on a pixel
  * was a border or a polygon itself, and DRAWN wherever anything was drawn (only used when
- * a picture is drawn again for frame interpolation). */
+ * a picture is drawn again for frame interpolation).
+ * Two bits for each of the blend modes 0, 1 and 3. */
 #define DRAWN 0x80
-static void set_stencil(int seam, int drawn) {
+static void set_stencil(const State *st, int drawn) {
+    int seam = st ? st->seam : 0, at = !seam || st->blend <= 1 ? 0 : st->blend == 2 ? 2 : 4;
     if (!seam && !drawn) { GL(Disable)(GL_STENCIL_TEST); return; }
     GL(Enable)(GL_STENCIL_TEST);
     GL(StencilOp)(GL_KEEP, GL_KEEP, GL_REPLACE);
-    GL(StencilMask)(seam ? DRAWN | 3 : DRAWN);
-    if (seam == GLR_BORDER) GL(StencilFunc)(GL_GREATER, DRAWN | GLR_BORDER, 3);      /* 1 > s: nothing yet */
-    else if (seam == GLR_BODY) GL(StencilFunc)(GL_EQUAL, DRAWN | GLR_BODY, GLR_BORDER); /* not a border */
+    GL(StencilMask)(seam ? DRAWN | 3 << at : DRAWN);
+    if (seam == GLR_BORDER) GL(StencilFunc)(GL_GREATER, DRAWN | GLR_BORDER << at, 3 << at);      /* 1 > s: nothing yet */
+    else if (seam == GLR_BODY) GL(StencilFunc)(GL_EQUAL, DRAWN | GLR_BODY << at, GLR_BORDER << at); /* not a border */
     else GL(StencilFunc)(GL_ALWAYS, DRAWN, 0xFF);
 }
 static void clear_target(uint16_t c, int stencil) {
@@ -505,7 +511,7 @@ void glr_flush(void) {
     GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)n_verts * sizeof(GV), verts, GL_STREAM_DRAW);
     GL(Enable)(GL_SCISSOR_TEST);
     GL(Scissor)(cur.x0 * S, cur.y0 * S, (cur.x1 - cur.x0 + 1) * S, (cur.y1 - cur.y0 + 1) * S);
-    set_stencil(cur.seam, 0);
+    set_stencil(&cur, 0);
     if (cur.split) {
         GL(Uniform1i)(u_draw_pass, 1);
         set_blend(0);
@@ -520,7 +526,7 @@ void glr_flush(void) {
     }
     GL(Disable)(GL_SCISSOR_TEST);
     set_blend(0);
-    set_stencil(0, 0);
+    set_stencil(NULL, 0);
     rec_batch();
     n_verts = 0;
 }
@@ -532,9 +538,9 @@ static GV *reserve(int n) {
     if (n_verts + n > cap_verts) {
         cap_verts = (n_verts + n) * 2;
         verts = realloc(verts, sizeof(GV) * (size_t)cap_verts);
-        deltas = realloc(deltas, sizeof(float) * 2 * (size_t)cap_verts);
+        deltas = realloc(deltas, sizeof(float) * ND * (size_t)cap_verts);
     }
-    memset(deltas + 2 * n_verts, 0, sizeof(float) * 2 * (size_t)n);
+    memset(deltas + ND * n_verts, 0, sizeof(float) * ND * (size_t)n);
     GV *v = verts + n_verts;
     n_verts += n;
     return v;
@@ -600,8 +606,8 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
         o[i].u = (float)vs[i]->u * q; o[i].v = (float)vs[i]->v * q; o[i].q = q; o[i].lim = lim;
         o[i].r = (uint8_t)vs[i]->r; o[i].g = (uint8_t)vs[i]->g; o[i].b = (uint8_t)vs[i]->b; o[i].a = 255;
         o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags;
-        float *d = deltas + 2 * (o - verts + i);
-        d[0] = vs[i]->dx; d[1] = vs[i]->dy;
+        float *d = deltas + ND * (o - verts + i);
+        d[0] = vs[i]->dx; d[1] = vs[i]->dy; d[2] = vs[i]->z;
     }
     if (!p->shaded) for (int i = 1; i < 3; i++) { o[i].r = o[0].r; o[i].g = o[0].g; o[i].b = o[0].b; }
 }
@@ -715,7 +721,7 @@ int glr_set_scale(int s, int n) {
     if (tmp_fbo) { GL(DeleteFramebuffers)(1, &tmp_fbo); tmp_fbo = 0; }
     if (tmp_tex) { GL(DeleteTextures)(1, &tmp_tex); tmp_tex = 0; }
     tmp_w = tmp_h = 0;
-    recs[0].valid = recs[1].valid = 0;   /* recorded at the old scale */
+    recs[0].valid = recs[1].valid = recs[2].valid = 0;   /* recorded at the old scale */
     rec = NULL;
     fprintf(stderr, "[gl] picture at %dx (%dx%d)%s", S, 1024 * S, 512 * S, samples > 1 ? "" : "\n");
     if (samples > 1) fprintf(stderr, ", %dx MSAA\n", samples);
@@ -733,12 +739,42 @@ static void show(GLuint tex, float u0, float v0, float u1, float v1, float x0, f
 
 /* ---- frame interpolation ----------------------------------------------------------- */
 
-void glr_record(int y) {
+void glr_record(int y, const GlrCamera *cam) {
     if (!ready || !S) { rec = NULL; return; }
     glr_flush();
+    rec_seq++;
     if (y < 0) { rec = NULL; return; }
-    rec = recs[0].y == y ? &recs[0] : recs[1].y == y ? &recs[1] : (rec == &recs[0] ? &recs[1] : &recs[0]);
+    rec = &recs[0];
+    for (int k = 1; k < 3; k++) if (recs[k].seq < rec->seq) rec = &recs[k];   /* the oldest */
+    rec->seq = rec_seq;
     rec->y = y; rec->valid = 1; rec->n_ops = 0; rec->n_v = 0;
+    rec->cam = *cam;
+}
+
+/* The camera's movement in part (back 0: none, 1: all of it): the same turn about the
+ * same axis, by that part of its angle, and that part of the way. */
+static void camera_part(const GlrCamera *c, float back, float *r, float *t) {
+    float ax = c->r[7] - c->r[5], ay = c->r[2] - c->r[6], az = c->r[3] - c->r[1];
+    float sn = sqrtf(ax * ax + ay * ay + az * az) / 2, cs = (c->r[0] + c->r[4] + c->r[8] - 1) / 2;
+    float a = atan2f(sn, cs) * back, s = sinf(a), k = 1 - cosf(a);
+    if (sn > 1e-6f) { ax /= 2 * sn; ay /= 2 * sn; az /= 2 * sn; } else s = k = 0;
+    r[0] = 1 - k * (ay * ay + az * az); r[1] = k * ax * ay - s * az; r[2] = k * ax * az + s * ay;
+    r[3] = k * ax * ay + s * az; r[4] = 1 - k * (ax * ax + az * az); r[5] = k * ay * az - s * ax;
+    r[6] = k * ax * az - s * ay; r[7] = k * ay * az + s * ax; r[8] = 1 - k * (ax * ax + ay * ay);
+    for (int i = 0; i < 3; i++) t[i] = c->t[i] * back;
+}
+
+/* A vertex of fixed scenery at depth z, seen from a camera moved by r, t. Whole hi-res
+ * pixels, as when drawn. cy, ncy: the screen centre's row where it was and where it goes. */
+static void move_fixed(GV *v, float z, const float *r, const float *t, float cx, float cy, float ncy, float fx, float fy, float zmin) {
+    float bx = floorf(v->x), by = floorf(v->y);
+    float px = (bx - cx) / fx * z, py = (by - cy) / fy * z;
+    float nx = r[0] * px + r[1] * py + r[2] * z + t[0], ny = r[3] * px + r[4] * py + r[5] * z + t[1];
+    float nz = r[6] * px + r[7] * py + r[8] * z + t[2];
+    if (nz < zmin) nz = zmin;   /* behind that camera */
+    v->x = floorf(cx + nx / nz * fx + 0.5f) + (v->x - bx);
+    v->y = floorf(ncy + ny / nz * fy + 0.5f) + (v->y - by);
+    if (v->flags & F_PERSP) { float m = z / nz; v->u *= m; v->v *= m; v->q *= m; }
 }
 
 void glr_record_cancel(void) {
@@ -752,7 +788,8 @@ void glr_record_cancel(void) {
 void glr_interp(float a) {
     show_itp = 0;
     if (!ready || !S || a >= 1.0f || !frame.gl || frame.w <= 0 || frame.h <= 0) return;
-    Rec *r = recs[0].y == frame.y ? &recs[0] : recs[1].y == frame.y ? &recs[1] : NULL;
+    Rec *r = NULL;
+    for (int k = 0; k < 3; k++) if (recs[k].seq && recs[k].y == frame.y && (!r || recs[k].seq > r->seq)) r = &recs[k];
     if (!r || !r->valid || !r->n_ops) return;
     glr_flush();
     upload_dirty();
@@ -774,18 +811,59 @@ void glr_interp(float a) {
     GL(Enable)(GL_SCISSOR_TEST);
     static GV *tmp;
     static int tmp_cap;
-    if (tmp_cap < r->n_v) { tmp_cap = r->n_v; tmp = realloc(tmp, sizeof(GV) * (size_t)tmp_cap); }
-    float back = 1.0f - a;
+    const Rec *old = NULL;      /* the picture before */
+    for (int k = 0; k < 3; k++) if (recs[k].valid && recs[k].seq == r->seq - 1 && r->cam.on) old = &recs[k];
+    int need = r->n_v + (old ? old->n_v : 0);
+    if (tmp_cap < need) { tmp_cap = need; tmp = realloc(tmp, sizeof(GV) * (size_t)tmp_cap); }
+    float back = 1.0f - a, cr[9], ct[3];
+    const GlrCamera *cam = &r->cam;
+    if (cam->on) camera_part(cam, back, cr, ct);
+    float cx = cam->ofx * S, cy = (cam->ofy + (float)r->y) * S, fy = cam->h * S, fx = fy * cam->xscale;
     for (int i = 0; i < r->n_v; i++) {
         tmp[i] = r->v[i];
-        float dx = r->d[2 * i], dy = r->d[2 * i + 1];
-        if (dx != 0.0f || dy != 0.0f) {   /* whole hi-res pixels, as when drawn (no seams) */
+        float dx = r->d[ND * i], dy = r->d[ND * i + 1], z = r->d[ND * i + 2];
+        if (z > 0 && cam->on) {
+            move_fixed(&tmp[i], z, cr, ct, cx, cy, cy, fx, fy, cam->h / 8);
+        } else if (dx != 0.0f || dy != 0.0f) {   /* whole hi-res pixels, as when drawn (no seams) */
             float bx = floorf(tmp[i].x), by = floorf(tmp[i].y);
             tmp[i].x = floorf(bx + dx * back + 0.5f) + (tmp[i].x - bx);
             tmp[i].y = floorf(by + dy * back + 0.5f) + (tmp[i].y - by);
         }
     }
-    GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)r->n_v * sizeof(GV), tmp, GL_STREAM_DRAW);
+    /* The previous picture's fixed scenery goes underneath, from the same camera:
+     * on the way here it saw things this picture no longer has (a strip at the edge of
+     * the screen, a wall just stepped past). Its see-through pieces only where they lie on
+     * solid ones: water over nothing would be blended onto itself. */
+    int n_v = r->n_v;
+    static RecOp *under;
+    static int cap_under;
+    int n_under = 0;
+    if (old) {
+        if (cap_under < old->n_ops) { cap_under = old->n_ops; under = realloc(under, sizeof(RecOp) * (size_t)cap_under); }
+        float fr[9], ft[3], m[9], t[3];   /* its space -> this picture's -> the in-between camera's */
+        camera_part(cam, 1, fr, ft);
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) m[i * 3 + j] = cr[i * 3] * fr[j * 3] + cr[i * 3 + 1] * fr[j * 3 + 1] + cr[i * 3 + 2] * fr[j * 3 + 2];
+        for (int i = 0; i < 3; i++) t[i] = ct[i] - (m[i * 3] * ft[0] + m[i * 3 + 1] * ft[1] + m[i * 3 + 2] * ft[2]);
+        float ocy = cy + (float)((old->y - r->y) * S);
+        for (int k = 0; k < old->n_ops; k++) {
+            const RecOp *o = &old->ops[k];
+            if (o->fill || o->st.seam == GLR_BORDER) continue;
+            int first = n_v;
+            for (int i = o->first; i + 2 < o->first + o->count; i += 3) {
+                const float *d = old->d + ND * i;
+                if (d[2] <= 0 || d[ND + 2] <= 0 || d[2 * ND + 2] <= 0) continue;
+                for (int c = 0; c < 3; c++, n_v++) {
+                    tmp[n_v] = old->v[i + c];
+                    move_fixed(&tmp[n_v], d[ND * c + 2], m, t, cx, ocy, cy, fx, fy, cam->h / 8);
+                }
+            }
+            if (n_v == first) continue;
+            RecOp *u = &under[n_under++];
+            *u = *o; u->first = first; u->count = n_v - first;
+            u->st.y0 += r->y - old->y; u->st.y1 += r->y - old->y;
+        }
+    }
+    GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)n_v * sizeof(GV), tmp, GL_STREAM_DRAW);
     GL(Disable)(GL_SCISSOR_TEST);
     clear_target(0, 0);
     GL(Enable)(GL_SCISSOR_TEST);
@@ -794,13 +872,27 @@ void glr_interp(float a) {
         GL(Scissor)(o->st.x0 * S - ox, o->st.y0 * S - oy, (o->st.x1 - o->st.x0 + 1) * S, (o->st.y1 - o->st.y0 + 1) * S);
         if (o->fill && o->st.x0 <= frame.x && o->st.y0 <= frame.y && o->st.x1 >= frame.x + frame.w - 1 && o->st.y1 >= frame.y + frame.h - 1) {
             clear_target(o->color, 0);   /* the picture's clear */
+            for (int u = 0; u < n_under; u++) {
+                const State *st = &under[u].st;
+                GL(Scissor)(st->x0 * S - ox, st->y0 * S - oy, (st->x1 - st->x0 + 1) * S, (st->y1 - st->y0 + 1) * S);
+                set_stencil(NULL, 1);
+                set_blend(0);
+                GL(Uniform1i)(u_draw_pass, st->split ? 1 : 0);
+                if (st->split || !st->blend) GL(DrawArrays)(GL_TRIANGLES, under[u].first, under[u].count);
+                if (!st->blend) continue;
+                GL(Uniform1i)(u_draw_pass, st->split ? 2 : 0);
+                GL(StencilFunc)(GL_EQUAL, DRAWN, DRAWN);
+                set_blend(st->blend);
+                GL(DrawArrays)(GL_TRIANGLES, under[u].first, under[u].count);
+            }
+            n_under = 0;
             continue;
         }
         if (o->fill) {
             clear_target(o->color, DRAWN);
             continue;
         }
-        set_stencil(o->st.seam, 1);
+        set_stencil(&o->st, 1);
         if (o->st.split) {
             GL(Uniform1i)(u_draw_pass, 1);
             set_blend(0);
@@ -820,7 +912,9 @@ void glr_interp(float a) {
     GL(StencilFunc)(GL_EQUAL, 0, DRAWN);
     GL(Viewport)(0, 0, w, h);
     float W = (float)(1024 * S), H = (float)(512 * S);
-    show(hi_tex, ox / W, oy / H, (ox + w) / W, (oy + h) / H, -1, -1, 1, 1, 0);
+    static int gaps = -1;   /* AC_GAPS=1: leave them magenta */
+    if (gaps < 0) gaps = getenv("AC_GAPS") != NULL;
+    if (!gaps) show(hi_tex, ox / W, oy / H, (ox + w) / W, (oy + h) / H, -1, -1, 1, 1, 0);
     GL(Disable)(GL_STENCIL_TEST);
     if (samples > 1) {
         GL(BindFramebuffer)(GL_READ_FRAMEBUFFER, itp_ms_fbo);

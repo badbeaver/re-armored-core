@@ -129,11 +129,17 @@ static uint32_t dt[3];         /* tags of SXY0-2 */
 static uint32_t vsrc[3];        /* lwc2 address of VXY0-2 (0: written otherwise) */
 static uint32_t inst_id = 1;
 static int inst_used;           /* a vertex was projected with the current matrix */
-static uint32_t report_vertex(uint32_t word, uint32_t src, const int32_t v[3], int64_t x, int64_t y, int32_t unit) {
+static uint32_t report_vertex(Cpu *c, uint32_t word, uint32_t src, const int32_t v[3], int64_t x, int64_t y, int32_t unit) {
     if (x < -0x3FF0000 || x >= 0x3FF0000 || y < -0x3FF0000 || y >= 0x3FF0000) return 0;
     uint32_t key = src * 2654435761u ^ (uint32_t)v[0] * 73856093u ^ (uint32_t)v[1] * 19349663u ^ (uint32_t)v[2] * 83492791u;
     key ^= key >> 15; key *= 0x2C1B3C6Du; key ^= key >> 12;
     if (!key) key = 1;
+    if (!inst_used && g_track) {
+        int m[9];
+        for (int i = 0; i < 9; i++) m[i] = mat(c, 0, i / 3, i % 3);
+        int32_t t[3] = {(int32_t)C[5], (int32_t)C[6], (int32_t)C[7]};
+        interp_instance(inst_id, m, t, C[26] & 0xFFFF, (int32_t)C[24], (int32_t)C[25], g_ws_now ? 0.75f : 1.0f, src, v);
+    }
     inst_used = 1;
     return interp_projected(word, key, inst_id, (int32_t)x, (int32_t)y, unit);
 }
@@ -211,7 +217,7 @@ static void rtp(Cpu *c, int n, int last) {
     int64_t x = check_mac0(px + (int32_t)C[24]);
     int64_t y = check_mac0((int64_t)div * ir(c, 2) + (int32_t)C[25]);
     push_sxy(c, lim_sxy(14, x >> 16), lim_sxy(13, y >> 16));
-    if (prec_on || g_interp_on) {
+    if (prec_on || g_track) {
         /* The position without the GTE's rounding: it divides whole units, and near the
          * camera one unit is several pixels. unit: that size (16.16 pixels). */
         int64_t ex = x, ey = y;
@@ -225,7 +231,7 @@ static void rtp(Cpu *c, int n, int last) {
             /* not where the GTE clamped something */
             if (fabs(tx - (double)x) <= unit * 1.5 + 65536.0 && fabs(ty - (double)y) <= unit * 1.5 + 65536.0) { ex = (int64_t)tx; ey = (int64_t)ty; }
         }
-        dt[2] = report_vertex(D[14], vsrc[n], v, ex, ey, unit);
+        dt[2] = report_vertex(c, D[14], vsrc[n], v, ex, ey, unit);
     }
     D[24] = (uint32_t)(int32_t)y;
     if (last) {

@@ -18,6 +18,11 @@
  *    vertex sent one polygon's corners to different copies. Vertices without a
  *    match (2D, the HUD, vertices the game made itself) take the average offset
  *    of the polygon's other vertices, or stay put.
+ *  - Fixed scenery (ground, walls) is not matched vertex by vertex: the camera's
+ *    movement since the previous picture is worked out from the objects' matrices
+ *    (solve_camera), and the replay draws scenery from a camera that far back. Each
+ *    piece finding its own way opened cracks, above all near the camera, where a
+ *    corner moves further than any sensible search distance.
  *    An offset is kept per screen word for the picture, so every polygon sharing
  *    a vertex moves it the same way (otherwise cracks open between them).
  *  - A picture starts when the drawing area moves to the other buffer; glr
@@ -33,6 +38,7 @@
 
 
 int g_interp_on;           /* in effect for this video frame */
+int g_track;
 
 /* Projected vertices as the GTE reported them (a ring). A vertex's tag is its
  * number, counted from 1; generated code carries it with the screen word (recomp.h). */
@@ -136,6 +142,7 @@ static long pic_matched, pic_jumps;   /* in the picture being drawn */
 static uint32_t gen_of[2], gen_next = 1;
 static int cur;            /* table of the picture being drawn */
 static int last_area_y = -1;
+static long st_cam, st_fixed;
 static long st_all, st_key, st_prev, st_jump, st_pics;   /* AC_INTERP_STATS=1 */
 
 static Head *head(int t, uint32_t key, int make) {
@@ -150,6 +157,242 @@ static Head *head(int t, uint32_t key, int make) {
         if (h->key == key) return h;
     }
     return NULL;
+}
+
+/* ---- the camera's movement ---------------------------------------------------------
+ * Every instance's matrix is camera * object. For an object that stands still,
+ * previous matrix = D * current matrix, with the same D (the camera's movement) for all
+ * of them. The game draws near ground from vertices it assembles in the scratchpad, with
+ * the bare camera rotation: that gives D's rotation. D's translation is the one most
+ * scenery agrees on. Far objects are drawn at a fraction of the size (1/4, 1/8), which
+ * their matrix's length tells. The scratchpad ground is at 1/4 without that showing in its
+ * matrix; its size is measured against the other scenery's movement. All matrices of a picture are set before its drawing
+ * starts, so D is known when its polygons arrive. */
+typedef struct {
+    uint32_t inst, src, model;   /* model: names the first vertex */
+    float r[9], t[3], s;         /* full size; s: the fraction it was drawn at */
+    float h, ofx, ofy, xscale;
+    uint32_t pic;                /* picture number in which fixed was decided */
+    int fixed, ground;           /* ground: in the space of the scratchpad ground */
+} Inst;
+#define INFO 8192
+static Inst info[INFO];
+static uint32_t last_inst;               /* the newest instance reported */
+static uint32_t pic_lo[2], pic_hi[2];    /* instances of the current [0] and previous [1] picture */
+static uint32_t pic_no;
+static float cam_r[9];                   /* the current picture's camera rotation */
+static GlrCamera cam;                    /* D */
+static float ground = 4;                 /* scratchpad ground: 1 / its size */
+
+void interp_instance(uint32_t inst, const int r[9], const int32_t t[3], int h, int32_t ofx, int32_t ofy, float xscale,
+                     uint32_t src, const int32_t v[3]) {
+    Inst *i = &info[inst % INFO];
+    double n = 0;
+    for (int k = 0; k < 9; k++) n += (double)r[k] * r[k];
+    n = sqrt(n / 3) / 4096;
+    /* only the sizes scenery is drawn at; anything else (a flattened shadow) is not scenery */
+    double s = fabs(n - 1) < 0.01 ? 1 : fabs(n * 2 - 1) < 0.02 ? 0.5 : fabs(n * 4 - 1) < 0.02 ? 0.25 : fabs(n * 8 - 1) < 0.02 ? 0.125 : 0;
+    double size = s;
+    i->ground = (src & 0xFFFFFC00u) == 0x1F800000u;
+    if (i->ground) s /= ground;
+    i->inst = inst; i->src = src; i->s = (float)s; i->fixed = 0; i->pic = 0;
+    i->model = (src * 2654435761u) ^ (uint32_t)v[0] * 73856093u ^ (uint32_t)v[1] * 19349663u ^ (uint32_t)v[2] * 83492791u;
+    for (int k = 0; k < 9; k++) i->r[k] = s > 0 ? (float)(r[k] / (4096 * size)) : 0;   /* 0.2% off a pure rotation, which counts: the translation is made with it */
+    for (int k = 0; k < 3; k++) i->t[k] = s > 0 ? (float)(t[k] / s) : 0;
+    i->h = (float)h; i->ofx = (float)ofx / 65536.0f; i->ofy = (float)ofy / 65536.0f; i->xscale = xscale;
+    last_inst = inst;
+}
+
+static const Inst *inst_info(uint32_t inst) { const Inst *i = &info[inst % INFO]; return i->inst == inst && i->s > 0 ? i : NULL; }
+static int scratch(const Inst *i) { return i->ground; }
+static int same_rot(const float *a, const float *b, float tol) {
+    for (int k = 0; k < 9; k++) if (fabsf(a[k] - b[k]) > tol) return 0;
+    return 1;
+}
+static void rot_mul(float *o, const float *a, const float *b) {   /* o = a * b */
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) {
+        o[i * 3 + j] = 0;
+        for (int k = 0; k < 3; k++) o[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j];
+    }
+}
+static int rot_inverse(float *o, const float *m) {
+    float c0 = m[4] * m[8] - m[5] * m[7], c1 = m[5] * m[6] - m[3] * m[8], c2 = m[3] * m[7] - m[4] * m[6];
+    float d = m[0] * c0 + m[1] * c1 + m[2] * c2;
+    if (fabsf(d) < 0.5f) return 0;
+    o[0] = c0 / d; o[1] = (m[2] * m[7] - m[1] * m[8]) / d; o[2] = (m[1] * m[5] - m[2] * m[4]) / d;
+    o[3] = c1 / d; o[4] = (m[0] * m[8] - m[2] * m[6]) / d; o[5] = (m[2] * m[3] - m[0] * m[5]) / d;
+    o[6] = c2 / d; o[7] = (m[1] * m[6] - m[0] * m[7]) / d; o[8] = (m[0] * m[4] - m[1] * m[3]) / d;
+    return 1;
+}
+/* turned by whole quarter turns against the world, as scenery is */
+static int aligned(const Inst *i) {
+    float m[9];
+    for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) {
+        m[a * 3 + b] = 0;
+        for (int k = 0; k < 3; k++) m[a * 3 + b] += cam_r[k * 3 + a] * i->r[k * 3 + b];
+    }
+    for (int k = 0; k < 9; k++) { float e = fabsf(m[k]); if (e > 0.02f && e < 0.98f) return 0; }
+    return 1;
+}
+/* the camera's rotation: the one most scratchpad instances have */
+static const Inst *camera_of(int p) {
+    const Inst *best = NULL;
+    int most = 0;
+    for (uint32_t a = pic_lo[p]; a <= pic_hi[p]; a++) {
+        const Inst *i = inst_info(a);
+        if (!i || !scratch(i) || (best && same_rot(i->r, best->r, 1e-4f))) continue;
+        int n = 0;
+        for (uint32_t b = a; b <= pic_hi[p]; b++) { const Inst *j = inst_info(b); n += j && scratch(j) && same_rot(i->r, j->r, 1e-4f); }
+        if (n > most) { most = n; best = i; }
+    }
+    return best;
+}
+/* matrix rounding: whole units of translation, 1/4096 of rotation (at the size drawn, so
+ * coarse for far objects: 40 units at 10000, seen when a tile switches to its near form) */
+static float slack(const Inst *i) {
+    float d = fabsf(i->t[0]) + fabsf(i->t[1]) + fabsf(i->t[2]);
+    return 1 / i->s + 1 + d / (i->ground || i->s == 1 ? 6000 : 2500 * i->s);
+}
+static void cam_apply(const float *t, float *o) {
+    for (int k = 0; k < 3; k++) o[k] = cam.r[k * 3] * t[0] + cam.r[k * 3 + 1] * t[1] + cam.r[k * 3 + 2] * t[2] + cam.t[k];
+}
+
+#define MAX_STEP 2000   /* further between two pictures is a cut, or copies of a piece mistaken for each other */
+static void solve_camera(void) {
+    typedef struct { float t[3], slack; const Inst *i; } Vote;
+    static Vote votes[1024];
+    int n = 0;
+    cam.on = 0;
+    if (pic_hi[0] - pic_lo[0] >= INFO / 2 || pic_hi[1] - pic_lo[1] >= INFO / 2) return;
+    const Inst *now = camera_of(0), *was = camera_of(1);
+    if (!now || !was || now->h != was->h) return;
+    memcpy(cam_r, now->r, sizeof cam_r);
+    float inv[9];
+    if (!rot_inverse(inv, cam_r)) return;
+    rot_mul(cam.r, was->r, inv);
+    /* other models drawn with the ground's very matrix are in its space too */
+    for (uint32_t a = pic_lo[0]; a <= pic_hi[0]; a++) {
+        Inst *i = &info[a % INFO];
+        if (i->inst != a || i->s != 1 || i->ground || !same_rot(i->r, now->r, 1e-4f)) continue;
+        if (fabsf(i->t[0] - now->t[0] * now->s) + fabsf(i->t[1] - now->t[1] * now->s) + fabsf(i->t[2] - now->t[2] * now->s) > 0.5f) continue;
+        for (int k = 0; k < 3; k++) i->t[k] /= now->s;
+        i->s = now->s; i->ground = 1;
+    }
+    cam.t[0] = cam.t[1] = cam.t[2] = 0;
+    for (uint32_t a = pic_lo[0]; a <= pic_hi[0]; a++) {
+        const Inst *i = inst_info(a);
+        if (!i || !aligned(i)) continue;
+        int seen = 0;   /* the same matrix again: the same object, one vote */
+        for (int k = 0; k < n && !seen; k++) seen = !memcmp(votes[k].i->t, i->t, sizeof i->t) && same_rot(votes[k].i->r, i->r, 1e-4f);
+        if (seen) continue;
+        float r[9], t[3];
+        rot_mul(r, cam.r, i->r);
+        cam_apply(i->t, t);
+        for (uint32_t b = pic_lo[1]; b <= pic_hi[1]; b++) {
+            const Inst *j = inst_info(b);
+            if (!j || (scratch(i) ? !scratch(j) : j->model != i->model) || !same_rot(r, j->r, 0.01f)) continue;
+            Vote v = {{j->t[0] - t[0], j->t[1] - t[1], j->t[2] - t[2]}, slack(i) + slack(j), i};
+            if (v.t[0] * v.t[0] + v.t[1] * v.t[1] + v.t[2] * v.t[2] > (float)MAX_STEP * MAX_STEP) continue;
+            int dup = 0;
+            for (int k = n - 1; k >= 0 && votes[k].i == i && !dup; k--) dup = !memcmp(votes[k].t, v.t, sizeof v.t);
+            if (!dup && n < 1024) votes[n++] = v;
+        }
+    }
+    int best = -1, most = 0;
+    float best_d = 0;
+    /* The ground is certainly scenery: where it has a vote, the result agrees with one.
+     * (Parts of the player's machine facing a wall squarely agree among themselves too.) */
+    int grounds = 0;
+    for (int k = 0; k < n; k++) grounds += votes[k].i->ground;
+    for (int k = 0; k < n; k++) {
+        if (grounds && !votes[k].i->ground) continue;
+        int c = 0;
+        const Inst *counted = NULL;   /* votes of one instance are in a row */
+        for (int m = 0; m < n; m++) {
+            if (votes[m].i == counted) continue;
+            float e = votes[k].slack + votes[m].slack;
+            if (fabsf(votes[m].t[0] - votes[k].t[0]) < e && fabsf(votes[m].t[1] - votes[k].t[1]) < e && fabsf(votes[m].t[2] - votes[k].t[2]) < e) { c++; counted = votes[m].i; }
+        }
+        /* equal: the most exact, then the smallest step */
+        float d = votes[k].slack * 1000 + fabsf(votes[k].t[0]) + fabsf(votes[k].t[1]) + fabsf(votes[k].t[2]);
+        if (c > most || (c == most && d < best_d)) { most = c; best = k; best_d = d; }
+    }
+    if (best < 0) return;
+    /* of the more exact ones (drawn at full size, near), the one that agrees best */
+    const Vote *w = &votes[best];
+    float closest = w->slack;
+    for (int k = 0; k < n; k++) {
+        const Vote *v = &votes[k];
+        float e = fabsf(v->t[0] - votes[best].t[0]) + fabsf(v->t[1] - votes[best].t[1]) + fabsf(v->t[2] - votes[best].t[2]);
+        if (v->slack < votes[best].slack && e < closest) { closest = e; w = v; }
+    }
+    memcpy(cam.t, w->t, sizeof cam.t);
+    /* the ground's size, when the other scenery moved enough to tell */
+    static float guess;
+    static int times;
+    const Vote *o = NULL, *g = NULL;
+    for (int k = 0; k < n; k++) {
+        float e = votes[best].slack + votes[k].slack;
+        if (scratch(votes[k].i)) { if (same_rot(votes[k].i->r, cam_r, 1e-4f)) g = &votes[k]; }
+        else if ((!o || votes[k].slack < o->slack) && fabsf(votes[k].t[0] - cam.t[0]) < e && fabsf(votes[k].t[1] - cam.t[1]) < e && fabsf(votes[k].t[2] - cam.t[2]) < e) o = &votes[k];
+    }
+    if (o && g && most >= 3) {
+        float gg = g->t[0] * g->t[0] + g->t[1] * g->t[1] + g->t[2] * g->t[2], og = g->t[0] * o->t[0] + g->t[1] * o->t[1] + g->t[2] * o->t[2];
+        float oo = o->t[0] * o->t[0] + o->t[1] * o->t[1] + o->t[2] * o->t[2];
+        float size = gg > 0 ? ground * og / gg : 0;
+        if (oo > 16 * o->slack * o->slack && gg > 0 && og * og > 0.9f * oo * gg)
+            for (float f = 1; f <= 8; f *= 2) {
+                if (fabsf(size / f - 1) >= 0.2f) continue;
+                times = f == ground ? 0 : guess == f ? times + 1 : 1;
+                guess = f;
+                if (times >= 3) { ground = f; times = 0; }   /* three pictures running */
+                break;
+            }
+    }
+    cam.h = now->h; cam.xscale = now->xscale; cam.ofx = now->ofx; cam.ofy = now->ofy;
+    cam.on = 1;
+}
+
+/* Does this instance stand still? Its model was where the camera's movement puts it, or
+ * it is turned like scenery and was not drawn anywhere near (just came into view, or
+ * switched between its near and far form). */
+static int is_fixed(Inst *i) {
+    if (!cam.on || i->inst < pic_lo[0] || i->inst > pic_hi[0] || i->s <= 0 || i->h != cam.h || i->xscale != cam.xscale || i->ofx != cam.ofx || i->ofy != cam.ofy) return 0;
+    if (i->pic == pic_no) return i->fixed;
+    i->pic = pic_no;
+    int al = aligned(i);
+    if (scratch(i) && al) return i->fixed = 1;
+    float r[9], t[3], near = 1e30f;
+    rot_mul(r, cam.r, i->r);
+    cam_apply(i->t, t);
+    int moved_on = fabsf(i->t[0] - t[0]) + fabsf(i->t[1] - t[1]) + fabsf(i->t[2] - t[2]) > 2;
+    for (uint32_t b = pic_lo[1]; b <= pic_hi[1]; b++) {
+        const Inst *j = inst_info(b);
+        if (!j) continue;
+        if (moved_on && !memcmp(j->t, i->t, sizeof i->t)) near = 0;   /* the sky: goes along with the camera */
+        if (j->model != i->model) continue;
+        float d = fabsf(j->t[0] - t[0]) + fabsf(j->t[1] - t[1]) + fabsf(j->t[2] - t[2]);
+        if (d < slack(i) + slack(j) && same_rot(r, j->r, 0.01f)) return i->fixed = 1;
+        if (d < near) near = d;
+    }
+    return i->fixed = al && near > MAX_STEP;
+}
+
+static uint32_t match_instance(uint32_t idx);
+/* Depth given to positions in the picture being drawn: pieces meeting there share it. */
+float interp_depth(uint32_t tag, int32_t x, int32_t y) {
+    const Proj *p = &ring[(tag - 1) & RING_MASK];
+    Inst *i = &info[p->inst % INFO];
+    if (i->inst != p->inst || !is_fixed(i)) return 0;
+    match_instance(tag - 1);   /* files its vertices, should it start to move */
+    st_fixed++; pic_matched++;
+    /* unit 0: closer than the GTE can project; it draws those as if at half of H */
+    float z = p->unit > 0 ? (float)(cam.h * 65536.0 / p->unit) : cam.h / 2;
+    z /= i->s;
+    float kz, unused;
+    if (interp_known(x ^ 0x55555555, y, &kz, &unused) && fabsf(kz - z) < 0.05f * z) return kz;
+    interp_known_set(x ^ 0x55555555, y, z, 0);
+    return z;
 }
 
 #define LIMIT (64 << 16)   /* 16.16: further than 64 pixels is a jump or another copy */
@@ -261,18 +504,24 @@ void interp_draw_area(int y) {
      * positions would tear the scene apart */
     if (pic_jumps * 12 > pic_matched + pic_jumps) glr_record_cancel();   /* over 8% jumped */
     pic_jumps = pic_matched = 0;
-    if (!g_interp_on) { glr_record(-1); return; }
+    if (!g_track) { cam.on = 0; glr_record(-1, NULL); return; }
     st_pics++;
     cur ^= 1;
     gen_of[cur] = ++gen_next;
     n_entries[cur] = 0;
-    glr_record(y);
+    pic_no++;
+    pic_lo[1] = pic_lo[0]; pic_hi[1] = pic_hi[0];
+    pic_lo[0] = pic_hi[0] + 1; pic_hi[0] = last_inst;
+    solve_camera();
+    if (cam.on) st_cam++;
+    glr_record(g_interp_on ? y : -1, &cam);
 }
 
 void interp_vblank(int usable, int shown_y) {
     static int last_shown = -1, since;
     static float est = 2.0f;   /* video frames per picture, averaged (the game alternates 2 and 3) */
-    g_interp_on = g_interp && usable && aim_in_mission();
+    g_track = usable && aim_in_mission();
+    g_interp_on = g_interp && g_track;
     if (shown_y != last_shown) {
         if (last_shown >= 0) est = est * 0.75f + (float)(since + 1 > 4 ? 4 : since + 1) * 0.25f;
         since = 0;
@@ -281,9 +530,9 @@ void interp_vblank(int usable, int shown_y) {
     static int stats = -1, vb;
     if (stats < 0) stats = getenv("AC_INTERP_STATS") != NULL;
     if (stats && ++vb % 100 == 0 && st_all) {
-        fprintf(stderr, "[interp] %ld pictures, %ld vertices: %.1f%% keyed, %.1f%% matched, %.2f%% jumps\n", st_pics, st_all,
+        fprintf(stderr, "[interp] camera known in %ld of %ld pictures, %ld vertices of scenery, %ld others: %.1f%% keyed, %.1f%% matched, %.2f%% jumps\n", st_cam, st_pics, st_fixed, st_all,
                 100.0 * st_key / st_all, 100.0 * st_prev / st_all, 100.0 * st_jump / st_all);
-        st_all = st_key = st_prev = st_jump = st_pics = 0;
+        st_cam = st_fixed = st_all = st_key = st_prev = st_jump = st_pics = 0;
     }
     glr_interp(g_interp_on ? (float)(since + 1) / est : 1.0f);
 }

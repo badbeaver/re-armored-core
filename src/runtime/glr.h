@@ -12,18 +12,23 @@ struct SDL_Window;
 
 /* A polygon vertex: position in hi-res pixels (sub-pixel), texture coordinate,
  * colour 0-255. */
-typedef struct { float fx, fy; int u, v, r, g, b; float dx, dy, q; } GlrVtx;   /* dx, dy: see glr_record; q: 1 / depth (any scale), 0: unknown */
+typedef struct { float fx, fy; int u, v, r, g, b; float dx, dy, z, q; } GlrVtx;   /* dx, dy, z: see glr_record; q: 1 / depth (any scale), 0: unknown */
+
+/* The camera's movement: a fixed point p in camera space was at r * p + t in the previous
+ * picture. Screen position: of + (x * xscale, y) * h / z, native pixels. */
+typedef struct { int on; float r[9], t[3], h, xscale, ofx, ofy; } GlrCamera;
 
 typedef struct {
     int textured, raw, shaded, semi, semi_mode;
     int tpx, tpy, depth, clut_x, clut_y;
     int tw_mask_x, tw_mask_y, tw_off_x, tw_off_y;
-    int seam;                /* large semi-transparent polygons: GLR_BODY or GLR_BORDER, else 0 */
+    int seam;                /* large semi-transparent polygons of one surface: GLR_BODY or GLR_BORDER, else 0 */
 } GlrPrim;
 
 /* A thin border drawn around a large semi-transparent polygon closes the crack to its
  * neighbour. A pixel must not be blended twice there: the border is drawn only where no
- * such polygon is yet, and a polygon skips its neighbours' borders. */
+ * such polygon is yet, and a polygon skips its neighbours' borders. (Per blend mode:
+ * a surface can have several layers.) */
 enum { GLR_BORDER = 1, GLR_BODY = 2 };
 
 extern int g_draw_area[4];   /* x1, y1, x2, y2 (inclusive, native pixels) */
@@ -46,10 +51,11 @@ void glr_flush(void);
 
 /* Frame interpolation (interp.c): record what is drawn into the buffer whose top
  * row is y (-1: stop); a polygon vertex's dx, dy is where it was in the previous
- * frame, relative to now (hi-res pixels). glr_interp(a) then shows the recorded
+ * frame, relative to now (hi-res pixels); with z > 0 it is fixed scenery at that depth
+ * instead, and moves as the camera (cam) does. glr_interp(a) then shows the recorded
  * frame of the shown buffer with vertices moved (1 - a) of the way back (a >= 1
  * or nothing recorded: the picture itself). */
-void glr_record(int y);
+void glr_record(int y, const GlrCamera *cam);
 void glr_record_cancel(void);     /* the frame being recorded is not to be interpolated */
 void glr_interp(float a);
 
