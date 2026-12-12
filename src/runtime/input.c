@@ -179,7 +179,7 @@ MENU_KEYS_INI
 "smooth_textures = false\n"
 "smooth_menus = false\n"
 "smooth_text = false\n"
-"# CRT look: scanlines, phosphor mask (none, grille, slot or shadow), glow, curved glass. The\n"
+"# CRT shader: scanlines, phosphor mask (none, grille, slot or shadow), glow, curved glass. The\n"
 "# amounts go from 0 to 1; all 0 is the plain picture; crt_softness 1 is as soft as a TV\n"
 "crt = false\n"
 "crt_mask = slot\n"

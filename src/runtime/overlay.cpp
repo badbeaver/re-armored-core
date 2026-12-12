@@ -269,7 +269,7 @@ static void tab_graphics(void) {
 }
 
 static void tab_crt(void) {
-    checkbox("CRT look", "graphics", "crt", false,
+    checkbox("CRT Shader", "graphics", "crt", false,
              "Makes the picture look like an old TV's: scanlines,\ncoloured phosphor stripes and glow.\nBest in fullscreen. Replaces the scaling filter.");
     ImGui::BeginDisabled(!g_crt);
     crt_presets();
@@ -281,7 +281,7 @@ static void tab_crt(void) {
     slider("Glow", "graphics", "crt_glow", 0.2f, 0, 1, "%.2f");
     slider("Curved glass", "graphics", "crt_curve", 0, 0, 1, "%.2f");
     slider("Softness", "graphics", "crt_softness", g_crt_soft, 0, 1, "%.2f");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: as sharp as without the CRT look.\n1: as soft as a TV, which only has the PS1's 256 lines.\nWith everything at 0 the picture is unchanged.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: as sharp as without the CRT shader.\n1: as soft as a TV, which only has the PS1's 256 lines.\nWith everything at 0 the picture is unchanged.");
     ImGui::EndDisabled();
 }
 
