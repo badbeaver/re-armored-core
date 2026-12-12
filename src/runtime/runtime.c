@@ -3,8 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-uint8_t psx_ram[PSX_RAM_SIZE];
-uint32_t rc_tag_ram[PSX_RAM_SIZE / 4], rc_tag_scratch[PSX_SCRATCH_SIZE / 4];
+uint8_t psx_ram[PSX_RAM_SPAN];
+uint32_t rc_tag_ram[PSX_RAM_SPAN / 4], rc_tag_scratch[PSX_SCRATCH_SIZE / 4];
 uint8_t psx_scratch[PSX_SCRATCH_SIZE];
 int g_trace;
 

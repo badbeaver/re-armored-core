@@ -102,3 +102,13 @@ hud ov206 80050AE8 801A65EC exit
 hudmsg ov206 80053818 801A65EC exit
 # engine 207 (not yet identified; its HUD routine matches 206's closely). Untested.
 hud ov207 800513F8 8019E014 exit
+
+# packets: sets up the two buffers (114 KB each; 132 KB in 208) the drawing commands of a
+#      picture are put in. GLOBAL = the word with the start of the one in use. When one is
+#      full, what comes last is not drawn. A PS1 rarely got there, but full_detail and
+#      widescreen draw more: in Reclaim Oil Facility the sky (last) went black at times
+#      and distant enemies were missing. aim.c moves them to memory a PS1 doesn't have,
+#      with 960 KB each.
+packets ov206 80057930 801A65E8 exit
+packets ov207 80057324 8019E010 exit
+packets ov208 8005699C 801AE380 exit

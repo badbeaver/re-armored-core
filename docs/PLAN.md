@@ -466,3 +466,17 @@ splat calls functions (harmless, never called).
 - Checked with it on and off at 2x: arena (with smooth motion), sewers and garage. At most
   0.2% of the pixels differ, and the 16 largest differences were all for the better; the garage
   is identical. No measurable cost at 8x.
+
+## Full packet buffers (hook "packets")
+
+- The game puts a picture's drawing commands in one of two buffers of 114 KB (132 KB in
+  engine 208) and skips what no longer fits. With `full_detail` and widescreen Reclaim Oil
+  Facility filled them: tiles of the sky (drawn last) turned black in 45 of 261 pictures, and
+  distant enemies shrank to one small box (the rest of their parts missing).
+- `packets_move` (aim.c) gives the buffers 960 KB each, at 80600000 and 80700000: the last
+  2 MB mirror of RAM is memory of its own here (`PSX_RAM_EXTRA`). It can't be higher up: bit 23
+  in a packet's link means the end of the list.
+- 0 of 261 pictures black afterwards. Where the old size was enough nothing changes: training
+  arena, every 100th picture of a whole run identical. Engines 207 and 208: not played.
+- `tools/save_test.sh` with no options loses its fight with full detail (it did before this
+  too); with `--scale 4 --renderer gpu --antialias 4` it still gives the usual card.

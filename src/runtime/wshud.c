@@ -30,7 +30,7 @@ static int since_hud = 1000;     /* vblanks since the HUD routine last ran */
 
 typedef struct { int x0, y0, x1, y1; } Box;
 
-static uint32_t cur_alloc(void) { return mem_r32(mem_r32(alloc_ptr_addr) + 8) & 0x1FFFFF; }
+static uint32_t cur_alloc(void) { return mem_r32(mem_r32(alloc_ptr_addr) + 8) & (PSX_RAM_SPAN - 1); }
 
 void wshud_begin(uint32_t alloc_ptr) {
     alloc_ptr_addr = alloc_ptr;
@@ -143,7 +143,7 @@ void wshud_vblank(void) { for (int k = 0; k < LISTS; k++) lists[k].age++; if (si
 int wshud_recent(void) { return since_hud < 10; }
 
 int wshud_anchor(uint32_t pkt, int *anchor) {
-    pkt &= 0x1FFFFF;
+    pkt &= PSX_RAM_SPAN - 1;
     /* the newest pass whose packets cover this address (buffers get reused) */
     HudList *L = NULL;
     for (int k = 0; k < LISTS; k++) {

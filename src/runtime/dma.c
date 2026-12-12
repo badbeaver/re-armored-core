@@ -44,13 +44,13 @@ static void run(int n) {
     if (n == 1 && mdec_out_available() < words_in_block(1) && mdec_busy()) return;
     uint32_t sync = (d->chcr >> 9) & 3, from_ram = d->chcr & 1;
     int step = (d->chcr & 2) ? -4 : 4;
-    uint32_t addr = d->madr & 0x1FFFFC;
+    uint32_t addr = d->madr & (PSX_RAM_SPAN - 4);
     TRACE("[dma] ch%d madr=%08X bcr=%08X chcr=%08X\n", n, d->madr, d->bcr, d->chcr);
 
     if (n == 6) { /* OTC: reverse-linked empty ordering table */
         uint32_t count = words_in_block(n);
         for (uint32_t i = 0; i < count; i++) {
-            mem_w32(addr, i == count - 1 ? 0xFFFFFF : ((addr - 4) & 0x1FFFFF));
+            mem_w32(addr, i == count - 1 ? 0xFFFFFF : ((addr - 4) & (PSX_RAM_SPAN - 1)));
             addr -= 4;
         }
         finish(n);
@@ -62,15 +62,15 @@ static void run(int n) {
             g_pkt_addr = addr;
             for (uint32_t i = 1; i <= len; i++) { g_gp0_tag = rc_tag(addr + 4 * i); gpu_gp0(mem_r32(addr + 4 * i)); }
             if (hdr & 0x800000) break;
-            addr = hdr & 0x1FFFFC;
+            addr = hdr & (PSX_RAM_SPAN - 4);
         }
         g_pkt_addr = 0; g_gp0_tag = 0;
         finish(n);
         return;
     }
     uint32_t count = words_in_block(n);
-    uint32_t start = addr;
-    for (uint32_t i = 0; i < count; i++, addr = (addr + step) & 0x1FFFFC) {
+    uint32_t start = ram_index(addr);
+    for (uint32_t i = 0; i < count; i++, addr = (addr + step) & (PSX_RAM_SPAN - 4)) {
         if (n == 2) {
             if (from_ram) { g_gp0_tag = rc_tag(addr); gpu_gp0(mem_r32(addr)); g_gp0_tag = 0; } else mem_w32(addr, gpu_gpuread());
         } else if (n == 3) {

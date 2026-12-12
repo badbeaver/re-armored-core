@@ -62,6 +62,8 @@ static int take(float *p) {
 static uint32_t box_rec;             /* its record (0: not changed) */
 static uint32_t box_top, box_bottom;
 
+static uint32_t pkt_cur;             /* packets: see packets_move */
+
 static int in_ram(uint32_t a, uint32_t len) { a &= 0x1FFFFFFFu; return a >= 0x10000u && a + len <= PSX_RAM_SIZE; }
 
 /* Widen the box's y range to the model's (y is down; models are in quarter units).
@@ -193,6 +195,7 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         }
         break;
     }
+    case HOOK_PACKETS: pkt_cur = addr; break;
     case HOOK_DAMAGE: hit_begin(c->r[4]); break;
     case HOOK_LOD:
         /* full_detail: always the detailed models (base 0), never the distant set */
@@ -254,7 +257,27 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
     }
 }
 
+/* packets: give each picture's drawing commands more room (see config/hooks.txt). The two
+ * buffers are described by two records {start, end}: the second 10h before cur, the word
+ * holding the start of the one in use, and the first somewhere before that. */
+#define PKT_ROOM 0xF0000u
+static void packets_move(void) {
+    uint32_t start = mem_r32(pkt_cur), first = pkt_cur - 0x14, second = pkt_cur - 0x10;
+    uint32_t size = mem_r32(second + 4) - mem_r32(second);
+    while (first > pkt_cur - 0x200 && (mem_r32(first) != start || mem_r32(first + 4) != start + size)) first -= 4;
+    if (mem_r32(first) != start || mem_r32(first + 4) != start + size || size > PKT_ROOM) {
+        fprintf(stderr, "[hook] packet buffers not as expected: left alone\n");
+        return;
+    }
+    uint32_t at = 0x80000000u + PSX_RAM_EXTRA;
+    mem_w32(pkt_cur, at);
+    mem_w32(first, at); mem_w32(first + 4, at + PKT_ROOM);
+    at += PSX_RAM_SIZE / 2;
+    mem_w32(second, at); mem_w32(second + 4, at + PKT_ROOM);
+}
+
 void rc_hook_exit(Cpu *c, int id) {
+    if (id == HOOK_PACKETS) packets_move();
     if (id == HOOK_LANGPAD && lang_armed && c->r[31] == 0x80099D1Cu) {
         c->r[19] = (uint32_t)g_language;   /* the line chosen */
         c->r[2] = 0x40;                    /* cross */

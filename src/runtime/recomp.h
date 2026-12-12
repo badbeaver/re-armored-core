@@ -65,10 +65,15 @@ extern const unsigned recomp_module_count;
 /* ---- memory ------------------------------------------------------------ */
 
 #define PSX_RAM_SIZE     0x200000u  /* 2 MB, mirrored over the first 8 MB */
+/* The last mirror is memory of its own here, which no PS1 had: the runtime puts buffers
+ * there that the game made too small (hook "packets"). */
+#define PSX_RAM_EXTRA    0x600000u
+#define PSX_RAM_SPAN     0x800000u
+static inline uint32_t ram_index(uint32_t p) { return p < PSX_RAM_EXTRA ? p & (PSX_RAM_SIZE - 1) : p; }   /* p < PSX_RAM_SPAN */
 #define PSX_SCRATCH_BASE 0x1F800000u
 #define PSX_SCRATCH_SIZE 0x400u
 
-extern uint8_t psx_ram[PSX_RAM_SIZE];
+extern uint8_t psx_ram[PSX_RAM_SPAN];
 extern uint8_t psx_scratch[PSX_SCRATCH_SIZE];
 
 /* Hardware registers, BIOS ROM, expansion areas: handled by the runtime. */
@@ -77,7 +82,7 @@ void io_write(uint32_t addr, uint32_t value, int size);
 
 static inline uint8_t *mem_ptr(uint32_t addr) {
     uint32_t p = addr & 0x1FFFFFFFu; /* drop KUSEG/KSEG0/KSEG1 bits */
-    if (p < 0x800000u) return &psx_ram[p & (PSX_RAM_SIZE - 1)];
+    if (p < PSX_RAM_SPAN) return &psx_ram[ram_index(p)];
     if ((p & ~(PSX_SCRATCH_SIZE - 1)) == PSX_SCRATCH_BASE) return &psx_scratch[p & (PSX_SCRATCH_SIZE - 1)];
     return 0;
 }
@@ -115,16 +120,16 @@ static inline void mem_w8(uint32_t a, uint32_t v) {
  * which vertex each word of a polygon is. Only word loads, word stores and moves
  * carry tags: any other write leaves an old tag behind, which is harmless because a
  * tag counts only while the word still equals the one projected. */
-extern uint32_t rc_tag_ram[PSX_RAM_SIZE / 4], rc_tag_scratch[PSX_SCRATCH_SIZE / 4];
+extern uint32_t rc_tag_ram[PSX_RAM_SPAN / 4], rc_tag_scratch[PSX_SCRATCH_SIZE / 4];
 static inline uint32_t rc_tag(uint32_t a) {
     uint32_t p = a & 0x1FFFFFFFu;
-    if (p < 0x800000u) return rc_tag_ram[(p & (PSX_RAM_SIZE - 1)) >> 2];
+    if (p < PSX_RAM_SPAN) return rc_tag_ram[ram_index(p) >> 2];
     if ((p & ~(PSX_SCRATCH_SIZE - 1)) == PSX_SCRATCH_BASE) return rc_tag_scratch[(p & (PSX_SCRATCH_SIZE - 1)) >> 2];
     return 0;
 }
 static inline void rc_tag_set(uint32_t a, uint32_t tag) {
     uint32_t p = a & 0x1FFFFFFFu;
-    if (p < 0x800000u) rc_tag_ram[(p & (PSX_RAM_SIZE - 1)) >> 2] = tag;
+    if (p < PSX_RAM_SPAN) rc_tag_ram[ram_index(p) >> 2] = tag;
     else if ((p & ~(PSX_SCRATCH_SIZE - 1)) == PSX_SCRATCH_BASE) rc_tag_scratch[(p & (PSX_SCRATCH_SIZE - 1)) >> 2] = tag;
 }
 
