@@ -109,6 +109,8 @@ Graphics (`[graphics]` in the ini):
   wider where bright, a phosphor mask, and glow. Best in fullscreen. `crt_mask` is `slot`
   (default), `grille`, `shadow` or `none`; `crt_scanlines`, `crt_mask_strength`, `crt_glow`,
   `crt_curve` (curved glass) and `crt_detail` (keeps more of the sharper 3D) go from 0 to 1.
+  The settings page (F1) has presets for these; your own values are kept (`crt_custom`)
+  when you try one.
 - `smooth_textures`, `smooth_menus`, `smooth_text` (default off; `gpu` renderer above 1x):
   soft textures in missions; smoothly enlarged pictures, icons and backgrounds in menus and
   the garage; smooth outlines for letters and the cockpit display.

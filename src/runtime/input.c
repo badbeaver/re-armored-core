@@ -266,6 +266,7 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "crt_mask_strength")) g_crt_mask_strength = unit(v);
         else if (!strcmp(k, "crt_glow")) g_crt_glow = unit(v);
         else if (!strcmp(k, "crt_curve")) g_crt_curve = unit(v);
+        else if (!strcmp(k, "crt_custom")) {}   /* overlay.cpp: the player's own values, kept while a preset is used */
         else if (!strcmp(k, "crt_detail")) g_crt_detail = unit(v);
         else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
         return;

@@ -67,6 +67,71 @@ static void set_and_reload(const char *section, const char *key, const char *val
     input_reload();
 }
 
+/* ---- CRT presets ---- */
+static const char *const CRT_MASKS[] = {"none", "grille", "slot", "shadow"};
+struct CrtLook { int mask; float scanlines, strength, glow, curve, detail; };
+static const struct { const char *name, *help; CrtLook v; } CRT_PRESETS[] = {
+    {"CRT-Royale style", "The default, close to RetroArch's crt-royale.", {2, 1.0f, 0.7f, 0.2f, 0.0f, 0.2f}},
+    {"Trinitron", "A good flat TV: fine vertical stripes, clear lines.", {1, 0.85f, 0.7f, 0.15f, 0.0f, 0.3f}},
+    {"Living room TV", "An older TV: curved glass, soft, more glow.", {2, 0.8f, 0.8f, 0.45f, 0.5f, 0.0f}},
+    {"PC monitor", "Sharp, almost no lines, a fine dot pattern.", {3, 0.25f, 0.8f, 0.1f, 0.15f, 0.8f}},
+    {"Light touch", "Visible lines, but little pattern and glow.", {2, 0.7f, 0.25f, 0.1f, 0.0f, 0.4f}},
+};
+static const int N_CRT = (int)(sizeof CRT_PRESETS / sizeof CRT_PRESETS[0]);
+
+static CrtLook crt_now(void) { return {g_crt_mask, g_crt_scanlines, g_crt_mask_strength, g_crt_glow, g_crt_curve, g_crt_detail}; }
+
+static int crt_preset_of(const CrtLook &a) {   /* -1: the player's own values */
+    auto eq = [](float x, float y) { return x - y < 0.004f && y - x < 0.004f; };
+    for (int i = 0; i < N_CRT; i++) {
+        const CrtLook &b = CRT_PRESETS[i].v;
+        if (a.mask == b.mask && eq(a.scanlines, b.scanlines) && eq(a.strength, b.strength) && eq(a.glow, b.glow) &&
+            eq(a.curve, b.curve) && eq(a.detail, b.detail)) return i;
+    }
+    return -1;
+}
+
+static void crt_apply(const CrtLook &v) {
+    const struct { const char *key; float x; } f[] = {{"crt_scanlines", v.scanlines}, {"crt_mask_strength", v.strength},
+        {"crt_glow", v.glow}, {"crt_curve", v.curve}, {"crt_detail", v.detail}};
+    input_ini_set("graphics", "crt_mask", CRT_MASKS[v.mask]);
+    for (const auto &e : f) {
+        char s[32];
+        snprintf(s, sizeof s, "%.2f", e.x);
+        input_ini_set("graphics", e.key, s);
+    }
+    input_reload();
+}
+
+static void crt_keep_own(const CrtLook &v) {
+    char s[96];
+    snprintf(s, sizeof s, "%d %.2f %.2f %.2f %.2f %.2f", v.mask, v.scanlines, v.strength, v.glow, v.curve, v.detail);
+    input_ini_set("graphics", "crt_custom", s);
+}
+
+/* The list of presets. The player's own values are kept (crt_custom) when a preset
+ * replaces them, and can be picked again. */
+static void crt_presets(void) {
+    CrtLook now = crt_now(), own = {};
+    int cur = crt_preset_of(now);
+    bool have_own = sscanf(input_ini_get("graphics", "crt_custom", ""), "%d %f %f %f %f %f", &own.mask, &own.scanlines,
+                           &own.strength, &own.glow, &own.curve, &own.detail) == 6 && own.mask >= 0 && own.mask <= 3;
+    if (!ImGui::BeginCombo("Preset", cur < 0 ? "My own" : CRT_PRESETS[cur].name)) return;
+    for (int i = 0; i < N_CRT; i++) {
+        if (ImGui::Selectable(CRT_PRESETS[i].name, i == cur) && i != cur) {
+            if (cur < 0) crt_keep_own(now);
+            crt_apply(CRT_PRESETS[i].v);
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", CRT_PRESETS[i].help);
+    }
+    if (cur < 0) ImGui::Selectable("My own", true);
+    else if (have_own) {
+        if (ImGui::Selectable("My own", false)) crt_apply(own);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Your last own settings.");
+    }
+    ImGui::EndCombo();
+}
+
 /* Events while open. Returns 1 when the overlay used the event. */
 extern "C" int overlay_event(const SDL_Event *e) {
     if (!ov_ready || !ov_open) return 0;
@@ -188,11 +253,11 @@ static void tab_graphics(void) {
              "Makes the picture look like an old TV's: scanlines,\ncoloured phosphor stripes and glow.\nBest in fullscreen. Replaces the scaling filter.");
     if (g_crt) {
         ImGui::Indent();
+        crt_presets();
         slider("Scanlines", "graphics", "crt_scanlines", 1.0f, 0, 1, "%.2f");
-        static const char *const mask_values[] = {"none", "grille", "slot", "shadow"};
         const char *mask_names[] = {"None", "Aperture grille (Trinitron)", "Slot mask (most TVs)", "Shadow mask (monitors)"};
         int mask = g_crt_mask;
-        if (ImGui::Combo("Phosphor mask", &mask, mask_names, 4)) set_and_reload("graphics", "crt_mask", mask_values[mask]);
+        if (ImGui::Combo("Phosphor mask", &mask, mask_names, 4)) set_and_reload("graphics", "crt_mask", CRT_MASKS[mask]);
         if (g_crt_mask) slider("Mask strength", "graphics", "crt_mask_strength", 0.7f, 0, 1, "%.2f");
         slider("Glow", "graphics", "crt_glow", 0.2f, 0, 1, "%.2f");
         slider("Curved glass", "graphics", "crt_curve", 0, 0, 1, "%.2f");
