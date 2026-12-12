@@ -259,22 +259,6 @@ static void tab_graphics(void) {
     if (g_gpu_renderer)
         checkbox("Keep machine parts in order", "graphics", "model_depth", true,
                  "Above 1x. The original sorts parts only roughly, so\nsome (like the boosters on your AC's back) blinked out\nbehind others at certain angles.");
-    checkbox("CRT look", "graphics", "crt", false,
-             "Makes the picture look like an old TV's: scanlines,\ncoloured phosphor stripes and glow.\nBest in fullscreen. Replaces the scaling filter.");
-    if (g_crt) {
-        ImGui::Indent();
-        crt_presets();
-        slider("Scanlines", "graphics", "crt_scanlines", 1.0f, 0, 1, "%.2f");
-        const char *mask_names[] = {"None", "Aperture grille (Trinitron)", "Slot mask (most TVs)", "Shadow mask (monitors)"};
-        int mask = g_crt_mask;
-        if (ImGui::Combo("Phosphor mask", &mask, mask_names, 4)) set_and_reload("graphics", "crt_mask", CRT_MASKS[mask]);
-        if (g_crt_mask) slider("Mask strength", "graphics", "crt_mask_strength", 0.7f, 0, 1, "%.2f");
-        slider("Glow", "graphics", "crt_glow", 0.2f, 0, 1, "%.2f");
-        slider("Curved glass", "graphics", "crt_curve", 0, 0, 1, "%.2f");
-        slider("Softness", "graphics", "crt_softness", g_crt_soft, 0, 1, "%.2f");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: as sharp as without the CRT look.\n1: as soft as a TV, which only has the PS1's 256 lines.\nWith everything at 0 the picture is unchanged.");
-        ImGui::Unindent();
-    }
     bool fs = g_fullscreen != 0;
     if (ImGui::Checkbox("Fullscreen (F11, Alt+Enter)", &fs)) {
         host_toggle_fullscreen();
@@ -282,6 +266,23 @@ static void tab_graphics(void) {
     }
     checkbox("Hide the Raven's Nest logo's offset copy", "options", "hide_logo_shadow", false,
              "The original game draws an offset copy behind the logo\nshown when entering the garage.");
+}
+
+static void tab_crt(void) {
+    checkbox("CRT look", "graphics", "crt", false,
+             "Makes the picture look like an old TV's: scanlines,\ncoloured phosphor stripes and glow.\nBest in fullscreen. Replaces the scaling filter.");
+    ImGui::BeginDisabled(!g_crt);
+    crt_presets();
+    slider("Scanlines", "graphics", "crt_scanlines", 1.0f, 0, 1, "%.2f");
+    const char *mask_names[] = {"None", "Aperture grille (Trinitron)", "Slot mask (most TVs)", "Shadow mask (monitors)"};
+    int mask = g_crt_mask;
+    if (ImGui::Combo("Phosphor mask", &mask, mask_names, 4)) set_and_reload("graphics", "crt_mask", CRT_MASKS[mask]);
+    if (g_crt_mask) slider("Mask strength", "graphics", "crt_mask_strength", 0.7f, 0, 1, "%.2f");
+    slider("Glow", "graphics", "crt_glow", 0.2f, 0, 1, "%.2f");
+    slider("Curved glass", "graphics", "crt_curve", 0, 0, 1, "%.2f");
+    slider("Softness", "graphics", "crt_softness", g_crt_soft, 0, 1, "%.2f");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: as sharp as without the CRT look.\n1: as soft as a TV, which only has the PS1's 256 lines.\nWith everything at 0 the picture is unchanged.");
+    ImGui::EndDisabled();
 }
 
 static void tab_controls(void) {
@@ -408,6 +409,7 @@ extern "C" void overlay_draw(void) {
     ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
     if (ImGui::BeginTabBar("tabs")) {
         if (ImGui::BeginTabItem("Graphics", nullptr, select_tab == 0 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_graphics(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("CRT", nullptr, select_tab == 5 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_crt(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Controls", nullptr, select_tab == 1 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_controls(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Mouse", nullptr, select_tab == 2 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_mouse(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Gamepad", nullptr, select_tab == 3 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_gamepad(); ImGui::EndTabItem(); }

@@ -34,6 +34,6 @@ segments:
     vram: 0x801C5208
     subsegments:
       - [0x0, rodata]      # entry point table
-      - [0x208, asm]
+      - [0x210, asm]
       - [0x273C, data]
   - [0x3000]

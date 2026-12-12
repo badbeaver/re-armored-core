@@ -1,8 +1,10 @@
 """Write splat configs for the scene modules (FDAT.T code entries loaded at 0x801C5208).
 
 Each module starts with a table of pointers into its own code (its entry points),
-then code, then data. The code range runs from the end of that table to just
-after the last `jr ra` + delay slot.
+then code, then data. The code range runs from the first function's stack set-up
+(`addiu sp, sp, -N`; every module's first function has one) after that table to just
+after the last `jr ra` + delay slot. Some modules (44, 74, 92) have other data words
+between the table and the code.
 
 Usage (repo root):
   python -I tools/make_scene_configs.py build/fdat config/scene
@@ -62,6 +64,8 @@ def boundaries(data: bytes):
     end_addr = BASE + len(data)
     i = 0
     while i < len(words) and (BASE <= words[i] < end_addr or words[i] == 0):
+        i += 1
+    while i < len(words) and words[i] & 0xFFFF8000 != 0x27BD8000:
         i += 1
     code_start = i * 4
     last = max((k for k, w in enumerate(words) if w == 0x03E00008), default=None)

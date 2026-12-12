@@ -137,6 +137,10 @@ splat calls functions (harmless, never called).
 - All code is recompiled: main exe, engines 205-208 and the 49 scene modules
   (FDAT.T even entries at `801C5208`). Engine and scene configs come from code
   boundary scans (`tools/make_scene_configs.py`); every split rebuilds byte-exact.
+  Byte-exact does not prove the code start is right: modules 44, 74 and 92 have data words
+  between the pointer table and the code, which were split as code, so the first function had
+  the wrong address and the mission crashed ("call to unknown address"). The start is now the
+  first `addiu sp, sp, -N`.
   `tools/recompile.py` recompiles all 54 modules (about 22,800 functions).
 - The runtime has two overlay slots (engine `8004B418`, scene `801C5208`). After RAM in a
   slot is written, the module there is identified by 16 instruction words spread

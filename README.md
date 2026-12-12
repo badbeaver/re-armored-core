@@ -113,7 +113,7 @@ Graphics (`[graphics]` in the ini):
   (default), `grille`, `shadow` or `none`; `crt_scanlines`, `crt_mask_strength`, `crt_glow`,
   `crt_curve` (curved glass) and `crt_softness` (1: as soft as a TV) go from 0 to 1; with all
   of them at 0 the picture is unchanged.
-  The settings page (F1) has presets for these; your own values are kept (`crt_own`)
+  The CRT tab of the settings (F1) has presets for these; your own values are kept (`crt_own`)
   when you try one.
 - `smooth_textures`, `smooth_menus`, `smooth_text` (default off; `gpu` renderer above 1x):
   soft textures in missions; smoothly enlarged pictures, icons and backgrounds in menus and
