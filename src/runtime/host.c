@@ -329,11 +329,22 @@ static void set_captured(int on) {
     input_mouse_buttons(0);
 }
 
+/* The sound (and the stall watchdog) stop while the game does: in the background or with
+ * the settings open. Called whenever either may have changed; the settings can also
+ * close themselves (their Resume button). */
+static void update_stopped(void) {
+    static int stopped;
+    int on = paused || overlay_is_open();
+    if (on == stopped) return;
+    stopped = on;
+    diag_pause(on);
+    if (astream) { if (on) SDL_PauseAudioStreamDevice(astream); else SDL_ResumeAudioStreamDevice(astream); }
+}
+
 static void set_paused(int on) {
     if (on == paused) return;
     paused = on;
-    diag_pause(on);
-    if (astream) { if (on) SDL_PauseAudioStreamDevice(astream); else SDL_ResumeAudioStreamDevice(astream); }
+    update_stopped();
     if (win) SDL_SetWindowTitle(win, on ? "armored-core-recomp (paused)" : "armored-core-recomp");
 }
 
@@ -341,8 +352,7 @@ static void set_overlay(int on) {
     if (!win || on == overlay_is_open()) return;
     if (on) set_captured(0);
     overlay_set_open(on);
-    if (astream && !paused) { if (on) SDL_PauseAudioStreamDevice(astream); else SDL_ResumeAudioStreamDevice(astream); }
-    diag_pause(on);
+    update_stopped();
 }
 
 /* The last game frame (and the overlay, if open) again: used while the game is paused. */
@@ -403,6 +413,9 @@ static int handle(const SDL_Event *e) {
     if (overlay_is_open() && e->type != SDL_EVENT_QUIT && e->type != SDL_EVENT_GAMEPAD_ADDED &&
         e->type != SDL_EVENT_GAMEPAD_REMOVED) {
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F11) host_toggle_fullscreen();
+        if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST || e->type == SDL_EVENT_WINDOW_MINIMIZED) {
+            if (g_pause_unfocused && !g_headless) set_paused(1);
+        } else if (e->type == SDL_EVENT_WINDOW_FOCUS_GAINED || e->type == SDL_EVENT_WINDOW_RESTORED) set_paused(0);
         overlay_event(e);
         return 0;
     }
@@ -466,6 +479,7 @@ int host_poll(void) {
             }
             if (overlay_quit_requested()) { dump_bmp(); return 1; }
             redraw();
+            update_stopped();      /* the Resume button closes them while drawing */
             continue;
         }
         if (!SDL_WaitEvent(&e)) break;

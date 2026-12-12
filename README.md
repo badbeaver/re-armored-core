@@ -116,7 +116,8 @@ Graphics (`[graphics]` in the ini):
   with the same projection and would not line up with their text).
 - `full_detail` (default on): the original swaps objects that are far from the camera
   (enemy ACs, for one) for cut-down models with fewer parts; this keeps the detailed
-  models at any distance.
+  models at any distance. It also keeps pieces of scenery whose size the game has wrong
+  from vanishing while still in view at the edge of the screen.
 - `subpixel` (default on, above 1x): the exact position of each vertex the GTE computes is
   carried along with it through the game's code to the renderer. Polygons and the game's
   back-face test use it, so geometry wobbles less, tiny distant triangles aren't culled by

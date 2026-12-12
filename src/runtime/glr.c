@@ -65,9 +65,11 @@ extern uint16_t vram[512][1024];
     X(void, GenBuffers, (GLsizei, GLuint *)) \
     X(void, BindBuffer, (GLenum, GLuint)) \
     X(void, BufferData, (GLenum, GLsizeiptr, const void *, GLenum)) \
+    X(void, BufferSubData, (GLenum, GLintptr, GLsizeiptr, const void *)) \
     X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
     X(void, VertexAttribIPointer, (GLuint, GLint, GLenum, GLsizei, const void *)) \
     X(void, EnableVertexAttribArray, (GLuint)) \
+    X(void, DisableVertexAttribArray, (GLuint)) \
     X(GLuint, CreateShader, (GLenum)) \
     X(void, ShaderSource, (GLuint, GLsizei, const GLchar *const *, const GLint *)) \
     X(void, CompileShader, (GLuint)) \
@@ -163,12 +165,14 @@ static const char *DRAW_VS =
     "#version 330 core\n"
     "layout(location=0) in vec2 a_pos; layout(location=1) in vec2 a_uv; layout(location=2) in vec4 a_col;\n"
     "layout(location=3) in uvec4 a_info; layout(location=4) in float a_q; layout(location=5) in uint a_lim;\n"
+    "layout(location=6) in vec4 a_clip;   /* frame interpolation only (glr_interp) */\n"
     "uniform vec2 u_size;\n"
     "noperspective out vec2 v_uv; noperspective out vec3 v_col; flat out uvec4 v_info; flat out vec3 v_flat;\n"
     "noperspective out float v_q; flat out uint v_lim;\n"
     "void main() {\n"
     "  gl_Position = vec4(a_pos / u_size * 2.0 - 1.0, 0.0, 1.0);\n"
     "  v_uv = a_uv; v_col = a_col.rgb * 255.0; v_flat = a_col.rgb * 255.0; v_info = a_info; v_q = a_q; v_lim = a_lim;\n"
+    "  for (int i = 0; i < 4; i++) gl_ClipDistance[i] = a_clip[i];\n"
     "}\n";
 
 static const char *DRAW_FS =
@@ -478,6 +482,7 @@ static void set_blend(int mode) {
  * a picture is drawn again for frame interpolation).
  * Two bits for each of the blend modes 0, 1 and 3. */
 #define DRAWN 0x80
+#define OLD 0x40      /* showing a solid piece of the previous picture (glr_interp) */
 static void set_stencil(const State *st, int drawn) {
     int seam = st ? st->seam : 0, at = !seam || st->blend <= 1 ? 0 : st->blend == 2 ? 2 : 4;
     if (!seam && !drawn) { GL(Disable)(GL_STENCIL_TEST); return; }
@@ -765,8 +770,9 @@ static void camera_part(const GlrCamera *c, float back, float *r, float *t) {
 }
 
 /* A vertex of fixed scenery at depth z, seen from a camera moved by r, t. Whole hi-res
- * pixels, as when drawn. cy, ncy: the screen centre's row where it was and where it goes. */
-static void move_fixed(GV *v, float z, const float *r, const float *t, float cx, float cy, float ncy, float fx, float fy, float zmin) {
+ * pixels, as when drawn. cy, ncy: the screen centre's row where it was and where it goes.
+ * Returns how much nearer it is now (old depth / new). */
+static float move_fixed(GV *v, float z, const float *r, const float *t, float cx, float cy, float ncy, float fx, float fy, float zmin) {
     float bx = floorf(v->x), by = floorf(v->y);
     float px = (bx - cx) / fx * z, py = (by - cy) / fy * z;
     float nx = r[0] * px + r[1] * py + r[2] * z + t[0], ny = r[3] * px + r[4] * py + r[5] * z + t[1];
@@ -775,7 +781,30 @@ static void move_fixed(GV *v, float z, const float *r, const float *t, float cx,
     v->x = floorf(cx + nx / nz * fx + 0.5f) + (v->x - bx);
     v->y = floorf(ncy + ny / nz * fy + 0.5f) + (v->y - by);
     if (v->flags & F_PERSP) { float m = z / nz; v->u *= m; v->v *= m; v->q *= m; }
+    return z / nz;
 }
+
+/* Clip distances that keep a moved piece to what was on the screen (x0, y0, x1, y1) it was
+ * drawn for: x, y = where it was. The distance to a plane through the old camera is
+ * linear in space, so divided by the new depth it is linear on the new screen. */
+static void clip_to(float *c, float x, float y, float closer, const float *scr) {
+    c[0] = (x - scr[0]) * closer; c[1] = (y - scr[1]) * closer;
+    c[2] = (scr[2] - x) * closer; c[3] = (scr[3] - y) * closer;
+}
+
+/* Draw part of a recorded piece with the blending and passes it had. */
+static void draw_part(const State *st, int first, int count) {
+    if (st->split) {
+        GL(Uniform1i)(u_draw_pass, 1);
+        set_blend(0);
+        GL(DrawArrays)(GL_TRIANGLES, first, count);
+        GL(Uniform1i)(u_draw_pass, 2);
+    } else GL(Uniform1i)(u_draw_pass, 0);
+    set_blend(st->blend);
+    GL(DrawArrays)(GL_TRIANGLES, first, count);
+}
+
+static void clip_on(int on) { for (int i = 0; i < 4; i++) if (on) GL(Enable)(GL_CLIP_DISTANCE0 + i); else GL(Disable)(GL_CLIP_DISTANCE0 + i); }
 
 void glr_record_cancel(void) {
     glr_flush();
@@ -810,20 +839,29 @@ void glr_interp(float a) {
     GL(BindBuffer)(GL_ARRAY_BUFFER, vbo);
     GL(Enable)(GL_SCISSOR_TEST);
     static GV *tmp;
+    static float *clip;         /* per vertex: 4 clip distances */
     static int tmp_cap;
     const Rec *old = NULL;      /* the picture before */
     for (int k = 0; k < 3; k++) if (recs[k].valid && recs[k].seq == r->seq - 1 && r->cam.on) old = &recs[k];
     int need = r->n_v + (old ? old->n_v : 0);
-    if (tmp_cap < need) { tmp_cap = need; tmp = realloc(tmp, sizeof(GV) * (size_t)tmp_cap); }
+    if (tmp_cap < need) { tmp_cap = need; tmp = realloc(tmp, sizeof(GV) * (size_t)tmp_cap); clip = realloc(clip, sizeof(float) * 4 * (size_t)tmp_cap); }
     float back = 1.0f - a, cr[9], ct[3];
     const GlrCamera *cam = &r->cam;
     if (cam->on) camera_part(cam, back, cr, ct);
     float cx = cam->ofx * S, cy = (cam->ofy + (float)r->y) * S, fy = cam->h * S, fx = fy * cam->xscale;
+    /* Where the previous picture's scenery shows, this one's counts only as far as its
+     * own screen reached: pieces go on past it, but what lay on them out there was not drawn
+     * (the trench's glow: a dark patch). Solid pieces are cut there; see-through ones
+     * go by whose solid piece they are on (cut too, they would not line up: they lie at
+     * another depth). */
+    const float scr[4] = {(float)ox, (float)(r->y * S), (float)(ox + w), (float)(r->y * S + h)};
     for (int i = 0; i < r->n_v; i++) {
         tmp[i] = r->v[i];
+        for (int c = 0; c < 4; c++) clip[4 * i + c] = 1;
         float dx = r->d[ND * i], dy = r->d[ND * i + 1], z = r->d[ND * i + 2];
         if (z > 0 && cam->on) {
-            move_fixed(&tmp[i], z, cr, ct, cx, cy, cy, fx, fy, cam->h / 8);
+            float closer = move_fixed(&tmp[i], z, cr, ct, cx, cy, cy, fx, fy, cam->h / 8);
+            if (old) clip_to(clip + 4 * i, r->v[i].x, r->v[i].y, closer, scr);
         } else if (dx != 0.0f || dy != 0.0f) {   /* whole hi-res pixels, as when drawn (no seams) */
             float bx = floorf(tmp[i].x), by = floorf(tmp[i].y);
             tmp[i].x = floorf(bx + dx * back + 0.5f) + (tmp[i].x - bx);
@@ -845,6 +883,7 @@ void glr_interp(float a) {
         for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) m[i * 3 + j] = cr[i * 3] * fr[j * 3] + cr[i * 3 + 1] * fr[j * 3 + 1] + cr[i * 3 + 2] * fr[j * 3 + 2];
         for (int i = 0; i < 3; i++) t[i] = ct[i] - (m[i * 3] * ft[0] + m[i * 3 + 1] * ft[1] + m[i * 3 + 2] * ft[2]);
         float ocy = cy + (float)((old->y - r->y) * S);
+        const float oscr[4] = {scr[0], (float)(old->y * S), scr[2], (float)(old->y * S + h)};
         for (int k = 0; k < old->n_ops; k++) {
             const RecOp *o = &old->ops[k];
             if (o->fill || o->st.seam == GLR_BORDER) continue;
@@ -854,7 +893,8 @@ void glr_interp(float a) {
                 if (d[2] <= 0 || d[ND + 2] <= 0 || d[2 * ND + 2] <= 0) continue;
                 for (int c = 0; c < 3; c++, n_v++) {
                     tmp[n_v] = old->v[i + c];
-                    move_fixed(&tmp[n_v], d[ND * c + 2], m, t, cx, ocy, cy, fx, fy, cam->h / 8);
+                    float closer = move_fixed(&tmp[n_v], d[ND * c + 2], m, t, cx, ocy, cy, fx, fy, cam->h / 8);
+                    clip_to(clip + 4 * n_v, old->v[i + c].x, old->v[i + c].y, closer, oscr);
                 }
             }
             if (n_v == first) continue;
@@ -863,7 +903,11 @@ void glr_interp(float a) {
             u->st.y0 += r->y - old->y; u->st.y1 += r->y - old->y;
         }
     }
-    GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)n_v * sizeof(GV), tmp, GL_STREAM_DRAW);
+    GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)n_v * (sizeof(GV) + 4 * sizeof(float)), NULL, GL_STREAM_DRAW);
+    GL(BufferSubData)(GL_ARRAY_BUFFER, 0, (GLsizeiptr)n_v * sizeof(GV), tmp);
+    GL(BufferSubData)(GL_ARRAY_BUFFER, (GLsizeiptr)n_v * sizeof(GV), (GLsizeiptr)n_v * 4 * sizeof(float), clip);
+    GL(VertexAttribPointer)(6, 4, GL_FLOAT, GL_FALSE, 0, (void *)((size_t)n_v * sizeof(GV)));
+    GL(EnableVertexAttribArray)(6);
     GL(Disable)(GL_SCISSOR_TEST);
     clear_target(0, 0);
     GL(Enable)(GL_SCISSOR_TEST);
@@ -872,20 +916,26 @@ void glr_interp(float a) {
         GL(Scissor)(o->st.x0 * S - ox, o->st.y0 * S - oy, (o->st.x1 - o->st.x0 + 1) * S, (o->st.y1 - o->st.y0 + 1) * S);
         if (o->fill && o->st.x0 <= frame.x && o->st.y0 <= frame.y && o->st.x1 >= frame.x + frame.w - 1 && o->st.y1 >= frame.y + frame.h - 1) {
             clear_target(o->color, 0);   /* the picture's clear */
+            clip_on(1);
             for (int u = 0; u < n_under; u++) {
                 const State *st = &under[u].st;
                 GL(Scissor)(st->x0 * S - ox, st->y0 * S - oy, (st->x1 - st->x0 + 1) * S, (st->y1 - st->y0 + 1) * S);
                 set_stencil(NULL, 1);
+                GL(StencilMask)(DRAWN | OLD);
+                GL(StencilFunc)(GL_ALWAYS, DRAWN | OLD, 0xFF);
                 set_blend(0);
                 GL(Uniform1i)(u_draw_pass, st->split ? 1 : 0);
                 if (st->split || !st->blend) GL(DrawArrays)(GL_TRIANGLES, under[u].first, under[u].count);
                 if (!st->blend) continue;
                 GL(Uniform1i)(u_draw_pass, st->split ? 2 : 0);
-                GL(StencilFunc)(GL_EQUAL, DRAWN, DRAWN);
+                GL(StencilFunc)(GL_EQUAL, DRAWN | OLD, DRAWN);
                 set_blend(st->blend);
+                clip_on(0);
                 GL(DrawArrays)(GL_TRIANGLES, under[u].first, under[u].count);
+                clip_on(1);
             }
             n_under = 0;
+            clip_on(0);
             continue;
         }
         if (o->fill) {
@@ -893,15 +943,34 @@ void glr_interp(float a) {
             continue;
         }
         set_stencil(&o->st, 1);
-        if (o->st.split) {
-            GL(Uniform1i)(u_draw_pass, 1);
-            set_blend(0);
-            GL(DrawArrays)(GL_TRIANGLES, o->first, o->count);
-            GL(Uniform1i)(u_draw_pass, 2);
-        } else GL(Uniform1i)(u_draw_pass, 0);
-        set_blend(o->st.blend);
-        GL(DrawArrays)(GL_TRIANGLES, o->first, o->count);
+        if (!old) { draw_part(&o->st, o->first, o->count); continue; }
+        for (int i = o->first, end = o->first + o->count, next; i < end; i = next) {   /* runs of scenery and of other things */
+            const float *d = r->d + ND * i;
+            int fixed = d[2] > 0 && d[ND + 2] > 0 && d[2 * ND + 2] > 0;
+            for (next = i + 3; next < end; next += 3) {
+                d = r->d + ND * next;
+                if ((d[2] > 0 && d[ND + 2] > 0 && d[2 * ND + 2] > 0) != fixed) break;
+            }
+            int seam = o->st.seam, at = !seam || o->st.blend <= 1 ? 0 : o->st.blend == 2 ? 2 : 4;
+            if (!o->st.blend) {            /* solid: no longer the previous picture's */
+                GL(StencilMask)(DRAWN | OLD);
+                GL(StencilFunc)(GL_ALWAYS, DRAWN, 0xFF);
+                if (fixed) clip_on(1);
+                draw_part(&o->st, i, next - i);
+                if (!fixed) continue;
+                clip_on(0);
+                GL(StencilFunc)(GL_EQUAL, DRAWN, OLD);       /* past the edge: where that has nothing */
+            } else {
+                int old_too = fixed ? OLD : 0;               /* scenery: not on the previous picture's */
+                GL(StencilMask)(seam ? DRAWN | 3 << at : DRAWN);
+                if (seam == GLR_BORDER) GL(StencilFunc)(GL_GREATER, DRAWN | GLR_BORDER << at, 3 << at | old_too);
+                else if (seam == GLR_BODY) GL(StencilFunc)(GL_EQUAL, DRAWN | GLR_BODY << at, GLR_BORDER << at | old_too);
+                else GL(StencilFunc)(GL_EQUAL, DRAWN, old_too);
+            }
+            draw_part(&o->st, i, next - i);
+        }
     }
+    GL(DisableVertexAttribArray)(6);
     GL(Disable)(GL_SCISSOR_TEST);
     set_blend(0);
     /* where nothing was drawn (a strip at the picture's edge, a gap between moved

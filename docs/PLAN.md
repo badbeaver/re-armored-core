@@ -61,11 +61,16 @@
   but draws a new picture only every 2-3 frames (about 20 Hz); with `smooth_motion` the
   frames in between show the 3D part of the way to its next position (GPU renderer above
   1x, missions; see the smooth motion notes).
-- [ ] Bug (reported, not looked into): after closing the F1 menu the game sometimes stays
-  muted. The sound is paused and resumed in host.c set_overlay / set_paused.
-- [ ] Bug (reported, not looked into): the weapon display sometimes shows a weapon other
-  than the equipped one. First check whether the original does it too (1x, smooth motion
-  and the other enhancements off).
+- [x] Bug: after closing the F1 menu the game stayed muted. Its Resume button closed the
+  menu without the code that starts the sound again (F1 itself was right). host.c
+  update_stopped now decides in one place. Tested with a hidden window and SDL's dummy
+  audio driver: Resume left the sound stopped before, all ways out start it now.
+- [x] Bug: the weapon panel showed a weapon other than the one in use. The original does this:
+  it names the chosen weapon at once but changes to it only when the last shot's reload
+  is over (rifle: 1/3 s; slow weapons longer). The `hud` hook now shows the one in use.
+  Only tested in engine 206.
+- [x] Bug: parts of the yellow trench went dark for a moment at the edge of the screen (see the
+  scenery boxes under the distant detail notes, and the smooth motion notes).
 
 ## Findings so far (M0)
 - Disc: **SCES-00842** (Europe, PAL; English, French, German, Italian, plus files tagged `RU`).
@@ -233,6 +238,12 @@ splat calls functions (harmless, never called).
   projections per caller, disabling candidate functions one at a time, and logging
   the drawer's arguments against the player-enemy distance (switch at about 5000).
 - `lod` hooks zero the base when full_detail is on.
+- Scenery boxes: a piece of scenery is drawn only if its box (in its record: y from +0x1A to
+  +0x22) is on screen. Some boxes are too small in the game's data: the arena's trench
+  pieces are 312 deep, their boxes 62; three sewer models are 250 too low at the top, one
+  bridge model 7. Looking down, such a piece was dropped while still in view, but its glow
+  was drawn: a dark floor (in the original too, at any setting). With full_detail the
+  `tilebox` hook widens the box to the model's real height for the test.
 - Only mission 1 (engine 206) was tested; 207/208 use the same code layout.
 - Sub-pixel positions (`subpixel`), carried through the game's code (the idea of PGXP):
   the GTE numbers every vertex it projects; that tag travels with the SXY word through
@@ -323,6 +334,11 @@ splat calls functions (harmless, never called).
   so D is made with the true inverse. The sky has a fixed translation: not scenery.
 - Under the new picture the replay first draws the previous one's scenery from the same
   camera: the strip at the screen's edge when turning, a trench wall just stepped past.
+  There the new picture's solid pieces must stop where its own screen ended (clip distances,
+  glr.c clip_to): they reach further, but the glow on them was dropped out there, and they
+  covered the older, complete ones (a dark patch). A stencil bit (OLD) marks what the
+  previous picture still shows, so each picture's glow goes only on its own floor.
+  The glow itself is not cut: it lies nearer than the floor and would end elsewhere.
 - The trench floor glows: two adding layers (blend modes 1 and 3) over a darker surface. A gap
   in them is a dark line, also in the game's own pictures where near and far tiles meet.
   They get borders like water does, with stencil bits per blend mode; only on scenery, as

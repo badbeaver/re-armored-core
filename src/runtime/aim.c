@@ -58,6 +58,65 @@ static int take(float *p) {
     return d;
 }
 
+/* tilebox: the box of the piece of scenery being tested, while it is corrected */
+static uint32_t box_rec;             /* its record (0: not changed) */
+static uint32_t box_top, box_bottom;
+
+static int in_ram(uint32_t a, uint32_t len) { a &= 0x1FFFFFFFu; return a >= 0x10000u && a + len <= PSX_RAM_SIZE; }
+
+/* Widen the box's y range to the model's (y is down; models are in quarter units).
+ * Model: table entry -> file; file + its word 8 = the mesh: its number of versions at
+ * +8, then 28 bytes each from +0xC (vertices, their number). */
+static void box_fix(uint32_t rec, uint32_t table) {
+    int model = (int16_t)mem_r16(rec + 0x1E);
+    if (model < 0) return;
+    uint32_t file = mem_r32(table + 4 * (uint32_t)(model + 0x104));
+    if (!in_ram(file, 12)) return;
+    uint32_t mesh = file + mem_r32(file + 8);
+    if (!in_ram(mesh, 12 + 28 * 3)) return;
+    uint32_t versions = mem_r32(mesh + 8);
+    int lo = 32767, hi = -32768;
+    for (uint32_t v = 0; v < versions && v < 3; v++) {
+        uint32_t verts = mem_r32(mesh + 0xC + 28 * v), n = mem_r16(mesh + 0x10 + 28 * v);
+        if (n > 2048 || !in_ram(verts, n * 8)) return;
+        for (uint32_t i = 0; i < n; i++) {
+            int y = (int16_t)mem_r16(verts + 8 * i + 2);
+            if (y < lo) lo = y;
+            if (y > hi) hi = y;
+        }
+    }
+    if (lo > hi) return;
+    int pos = (int16_t)mem_r16(rec + 0x12);
+    int top = pos + (lo >> 2), bottom = pos + ((hi + 3) >> 2);
+    box_top = mem_r16(rec + 0x1A); box_bottom = mem_r16(rec + 0x22);
+    if (top >= (int16_t)box_top && bottom <= (int16_t)box_bottom) return;
+    box_rec = rec;
+    if (top < (int16_t)box_top) mem_w16(rec + 0x1A, (uint32_t)(top < -32768 ? -32768 : top));
+    if (bottom > (int16_t)box_bottom) mem_w16(rec + 0x22, (uint32_t)(bottom > 32767 ? 32767 : bottom));
+}
+
+/* The weapon panel: the game keeps the number of the weapon in use and of the one chosen.
+ * It takes up the chosen one only when the last shot's reload is over (a missile salvo:
+ * all away, then the reload), but the panel names the chosen one at once, so for that time
+ * it shows a weapon that does not fire yet. Show the one in use: it stands in for the
+ * chosen one while the panel is drawn. Engine 206 has the two at fixed addresses, 207 in
+ * the player's data (the engines are told apart by the hook's GLOBAL). */
+static uint32_t wpn_addr;
+static uint8_t wpn_chosen;
+
+static void weapon_begin(uint32_t global) {
+    uint32_t a = 0x80041620u;
+    if (global == 0x8019E014u) { a = mem_r32(0x8003A358u); if (!in_ram(a, 0x1A)) return; a += 0x18; }
+    wpn_addr = a;
+    wpn_chosen = (uint8_t)mem_r8(a + 1);
+    mem_w8(a + 1, mem_r8(a));
+}
+
+static void weapon_end(void) {
+    if (wpn_addr) mem_w8(wpn_addr + 1, wpn_chosen);
+    wpn_addr = 0;
+}
+
 void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
     uint32_t addr = ind == 0xFFFFFFFFu ? arg : mem_r32(arg) + ind;
     switch (id) {
@@ -93,7 +152,12 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         gte_far_object(mem_r32(c->r[29] + addr) != 0);
         if (g_full_detail) mem_w32(c->r[29] + addr, 0);
         break;
-    case HOOK_HUD: case HOOK_HUDMSG: wshud_begin(addr); break;
+    case HOOK_TILEBOX:
+        box_rec = 0;
+        if (g_full_detail && c->r[5] == c->r[4] + 8) box_fix(c->r[4] - 0x18, addr);
+        break;
+    case HOOK_HUD: weapon_begin(addr); wshud_begin(addr); break;
+    case HOOK_HUDMSG: wshud_begin(addr); break;
     case HOOK_INTRO: {
         /* skip_intros: the first title sequence after boot starts at the title screen */
         static int seen;
@@ -146,5 +210,10 @@ void rc_hook_exit(Cpu *c, int id) {
         c->r[19] = (uint32_t)g_language;   /* the line chosen */
         c->r[2] = 0x40;                    /* cross */
     }
+    if (id == HOOK_HUD) weapon_end();
     if (id == HOOK_HUD || id == HOOK_HUDMSG) wshud_end();
+    if (id == HOOK_TILEBOX && box_rec) {
+        mem_w16(box_rec + 0x1A, box_top); mem_w16(box_rec + 0x22, box_bottom);
+        box_rec = 0;
+    }
 }

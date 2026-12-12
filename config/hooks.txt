@@ -44,6 +44,17 @@ nocull ov208 80058920
 nocull ov208 800646F8
 nocull ov208 800659DC
 
+# tilebox: is a piece of scenery in view? (a0, a1: the two corners of its box, inside its
+#      0x40-byte record: +18 and +20; its model at +1E). GLOBAL = the model table. Some
+#      boxes are smaller than their model: the training arena's trench tiles say 62 deep
+#      and are 312, the sewers' arches stick out 250 at the top. Looking down along the
+#      trench, its end was dropped with only its glow left: a dark patch. With
+#      full_detail on, aim.c gives the test the model's real height (the record is put
+#      back afterwards: collisions may use it).
+tilebox ov206 8005CDD0 801A65FC exit
+tilebox ov207 8005C7B8 8019E024 exit
+tilebox ov208 8005BF6C 801AE394 exit
+
 # music: the per-frame check of the mission music player. It restarts the track
 #      when the clock (vblank count, main 8004A60C) passes a deadline (80042234)
 #      set to now + length * 6 when the track starts, the length being in tenths
@@ -76,7 +87,8 @@ langbeep main 80021544
 
 # hud: draws the cockpit HUD (energy, compass, timer, radar, weapons), with entry
 #      and exit hooks: wshud.c reads the packets it wrote (from the allocator whose
-#      pointer is at GLOBAL) so widescreen can keep their proportions.
+#      pointer is at GLOBAL) so widescreen can keep their proportions. Also makes the
+#      weapon panel show the weapon in use (aim.c weapon_begin).
 hud ov206 80050AE8 801A65EC exit
 # hudmsg: draws the radio message box during missions (same treatment as hud)
 hudmsg ov206 80053818 801A65EC exit
