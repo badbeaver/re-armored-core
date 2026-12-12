@@ -814,8 +814,15 @@ static void exec(void) {
     }
 }
 
+/* Palettes the game sends into the screen itself: in Reclaim Oil Facility it turns 13 colours
+ * at 1, 507, near the bottom of every other picture: a short black line, which a TV's frame
+ * hid. The hi-res copy, only looked at, goes without them. */
+static int stray_palette(void) {
+    return xfer_in.h == 1 && xfer_in.x + xfer_in.w <= 320 && aim_in_mission();
+}
+
 static void xfer_pixel(uint16_t p) {
-    if (hv) {
+    if (hv && !stray_palette()) {
         int nx = (xfer_in.x + xfer_in.cx) & 1023, ny = (xfer_in.y + xfer_in.cy) & 511;
         for (int j = 0; j < S; j++) {
             uint16_t *q = hpix(nx * S, ny * S + j);
@@ -828,7 +835,7 @@ static void xfer_pixel(uint16_t p) {
         xfer_in.cx = 0;
         if (++xfer_in.cy == xfer_in.h) {
             xfer_in.active = 0;
-            if (use_gl) { glr_dirty(xfer_in.x, xfer_in.y, xfer_in.x + xfer_in.w - 1, xfer_in.y + xfer_in.h - 1); glr_upload(xfer_in.x, xfer_in.y, xfer_in.w, xfer_in.h); }
+            if (use_gl) { glr_dirty(xfer_in.x, xfer_in.y, xfer_in.x + xfer_in.w - 1, xfer_in.y + xfer_in.h - 1); if (!stray_palette()) glr_upload(xfer_in.x, xfer_in.y, xfer_in.w, xfer_in.h); }
         }
     }
 }

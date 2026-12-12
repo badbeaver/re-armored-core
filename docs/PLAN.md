@@ -497,3 +497,10 @@ splat calls functions (harmless, never called).
 - Checked at 2x to 8x, with MSAA and the CRT shader: all entries of the main menu, every garage
   page, briefing, sortie, option and save screens, and the return from a mission. With
   widescreen off 76 of 76 pictures are identical to before; the save test's card is the same.
+
+## Black line at the bottom left in Reclaim Oil Facility
+
+- The game rotates a palette of 13 colours at 1, 507 in VRAM (two 1-pixel-high uploads per other
+  picture), which is inside the second screen buffer: row 251 of 256, hidden by a TV's frame.
+  Nothing draws with it. `stray_palette` (gpu.c) keeps such uploads out of the hi-res copy; at
+  1x the line is still there, as in the original.
