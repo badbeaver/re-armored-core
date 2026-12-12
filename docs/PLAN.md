@@ -416,3 +416,20 @@ splat calls functions (harmless, never called).
   The +0.5 hi-res shift that makes GL's pixel-centre rule match the PS1's is left out
   with MSAA: with spread sample positions the shifted bottom edge still covered some
   samples of the next row (a dashed line under the "Now Loading" picture at 4x/AA 4).
+
+## CRT look and smoothed textures (glr.c)
+
+- The CRT shader is our own. It was tuned against crt-royale's default preset (GPL: only
+  its look and setting values were used, no code) on the same 1x arena frame at 2880x2160:
+  mean light per area within about 15%, and nearly the same contrast between lines and gaps.
+- Steps: one row per TV line (averaged over the line's height), an optional full-height copy
+  (`crt_detail`), a small blurred copy (glow), then a bell-shaped beam per line and colour
+  that is thin when dark and wide when bright, in linear light. The mask gives the light its
+  dark stripes lose to the lit ones, so the picture doesn't get darker.
+- About 2.5 ms per picture at 4K. `AC_CRT_SHOT=WxH` with `--set crt=true` makes headless
+  dumps show the look at that size (needs the gpu renderer above 1x).
+- Smoothing is in the drawing shader: texels are mixed after the palette, transparent ones
+  left out, and the outline is cut at half coverage, so letters stay sharp. On 3D polygons
+  texel centres are at whole coordinates: tiles that use 0-63 then meet without a step.
+  Menus are told from missions by `aim_in_mission`; pictures from text by size and depth.
+- Off, the 8x picture is identical to the version before.

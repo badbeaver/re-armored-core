@@ -1,6 +1,7 @@
 /* In-game settings overlay (Dear ImGui). F1, or Start + Select on a gamepad,
  * opens it; the game is paused while it is open. Every change is written to
  * acrecomp.ini at once (comments are kept) and takes effect immediately. */
+#include "glr.h"
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -175,6 +176,30 @@ static void tab_graphics(void) {
                  "The game draws a new picture every 2-3 video frames.\nIn between, the 3D is shown part of the way to where\nit moves next, so motion looks smoother (missions,\nabove 1x). The picture is up to one game frame later.");
     checkbox("Two-sided models", "graphics", "double_sided", true,
              "Draws the back of thin one-sided parts of distant\nmodels too, so far-away ACs don't show flickering\nholes as they turn.");
+    if (g_gpu_renderer) {
+        checkbox("Smooth textures in missions", "graphics", "smooth_textures", false,
+                 "Above 1x, blends the textures' pixels instead of\nshowing them as squares. Softer than the PS1.");
+        checkbox("Smooth menu pictures", "graphics", "smooth_menus", false,
+                 "Above 1x, enlarges the title picture, menu backgrounds,\nicons and the garage smoothly.");
+        checkbox("Smooth text and cockpit display", "graphics", "smooth_text", false,
+                 "Above 1x, letters, numbers and the radar get smooth,\nstill sharp outlines instead of square steps.");
+    }
+    checkbox("CRT look", "graphics", "crt", false,
+             "Makes the picture look like an old TV's: scanlines,\ncoloured phosphor stripes and glow.\nBest in fullscreen. Replaces the scaling filter.");
+    if (g_crt) {
+        ImGui::Indent();
+        slider("Scanlines", "graphics", "crt_scanlines", 1.0f, 0, 1, "%.2f");
+        static const char *const mask_values[] = {"none", "grille", "slot", "shadow"};
+        const char *mask_names[] = {"None", "Aperture grille (Trinitron)", "Slot mask (most TVs)", "Shadow mask (monitors)"};
+        int mask = g_crt_mask;
+        if (ImGui::Combo("Phosphor mask", &mask, mask_names, 4)) set_and_reload("graphics", "crt_mask", mask_values[mask]);
+        if (g_crt_mask) slider("Mask strength", "graphics", "crt_mask_strength", 0.7f, 0, 1, "%.2f");
+        slider("Glow", "graphics", "crt_glow", 0.2f, 0, 1, "%.2f");
+        slider("Curved glass", "graphics", "crt_curve", 0, 0, 1, "%.2f");
+        slider("Extra detail", "graphics", "crt_detail", 0.2f, 0, 1, "%.2f");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: as sharp as a TV. Higher keeps more\nof the sharper 3D between the lines.");
+        ImGui::Unindent();
+    }
     bool fs = g_fullscreen != 0;
     if (ImGui::Checkbox("Fullscreen (F11, Alt+Enter)", &fs)) {
         host_toggle_fullscreen();

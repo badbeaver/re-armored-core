@@ -67,7 +67,8 @@ opens the settings overlay at FRAME on tab 0-4 (-1: just the game picture), save
 `build/overlay.bmp` and exits.
 `--scale N` sets the internal resolution (headless runs default to 1, the original picture),
 `--renderer gpu|software` who draws it above 1x (headless GPU runs open a hidden window),
-`--antialias N` the MSAA samples (0 = off), `--smooth-motion 0|1` overrides `smooth_motion`
+`--antialias N` the MSAA samples (0 = off), `--set KEY=VALUE` any `[graphics]` setting
+(headless runs), `--smooth-motion 0|1` overrides `smooth_motion`
 (headless runs default to 0),
 `--skip-intros 0|1` overrides `skip_intros` (headless runs default to 0, since test scripts
 are timed for the full intro),
@@ -104,6 +105,13 @@ Graphics (`[graphics]` in the ini):
   the 3D is shown part of the way to its next position, so motion and camera turns look
   smoother. This shows the game up to one picture (2 video frames) later. The HUD and
   some 2D effects (flashes, boost glow) still move at the game's rate.
+- `crt` (default off): makes the picture look like an old TV's: scanlines whose lines get
+  wider where bright, a phosphor mask, and glow. Best in fullscreen. `crt_mask` is `slot`
+  (default), `grille`, `shadow` or `none`; `crt_scanlines`, `crt_mask_strength`, `crt_glow`,
+  `crt_curve` (curved glass) and `crt_detail` (keeps more of the sharper 3D) go from 0 to 1.
+- `smooth_textures`, `smooth_menus`, `smooth_text` (default off; `gpu` renderer above 1x):
+  soft textures in missions; smoothly enlarged pictures, icons and backgrounds in menus and
+  the garage; smooth outlines for letters and the cockpit display.
 - With `filter = linear`, a picture larger than the window (high scale, small window)
   is shrunk by averaging the pixels each window pixel covers, which also smooths edges
   and fine textures; `nearest` keeps hard pixels.

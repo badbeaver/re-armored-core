@@ -20,6 +20,7 @@
  * buttons work without capturing (menu_left, menu_right, menu_middle; the wheel
  * presses up/down). A key can press several buttons: "Return = cross+start". */
 #include "hw.h"
+#include "glr.h"
 
 #include <SDL3/SDL.h>
 #include <ctype.h>
@@ -72,6 +73,11 @@ int g_gpu_renderer = 1;      /* hi-res picture drawn by the graphics card (else 
 int g_antialias = 4;         /* MSAA samples (graphics card renderer), 0 = off */
 int g_double_sided = 1;
 int g_skip_intros = 1;
+int g_smooth_textures = 0, g_smooth_menus = 0, g_smooth_text = 0;
+/* the CRT look (glr.c) */
+int g_crt = 0;
+int g_crt_mask = 2;             /* 0 none, 1 aperture grille, 2 slot mask, 3 shadow mask */
+float g_crt_scanlines = 1.0f, g_crt_mask_strength = 0.7f, g_crt_glow = 0.2f, g_crt_curve = 0.0f, g_crt_detail = 0.2f;
 
 int g_language = -1;         /* 0-4, -1: ask (aim.c answers the language menu) */
 int language_from_name(const char *name) {
@@ -165,6 +171,20 @@ MENU_KEYS_INI
 "smooth_motion = true\n"
 "# models drawn two-sided, so thin one-sided plates don't open holes when seen from behind\n"
 "double_sided = true\n"
+"# (above 1x, graphics card only) soft textures in missions; smoothly enlarged pictures and\n"
+"# icons in menus; rounded instead of blocky letters and cockpit display\n"
+"smooth_textures = false\n"
+"smooth_menus = false\n"
+"smooth_text = false\n"
+"# CRT look: scanlines, phosphor mask (none, grille, slot or shadow), glow, curved glass. The\n"
+"# amounts go from 0 to 1; crt_detail keeps more of the sharper 3D than a TV would\n"
+"crt = false\n"
+"crt_mask = slot\n"
+"crt_scanlines = 1\n"
+"crt_mask_strength = 0.7\n"
+"crt_glow = 0.2\n"
+"crt_curve = 0\n"
+"crt_detail = 0.2\n"
 "# F11 or Alt+Enter toggles\n"
 "fullscreen = false\n"
 "\n"
@@ -199,6 +219,7 @@ static char *trim(char *s) {
 
 static char proportional_axes[128] = "rightx righty";
 
+static float unit(const char *v) { float f = (float)SDL_atof(v); return f < 0 ? 0 : f > 1 ? 1 : f; }
 static int truthy(const char *v) { return !SDL_strcasecmp(v, "true") || !strcmp(v, "1") || !SDL_strcasecmp(v, "yes"); }
 
 static void bind(const char *section, char *k, char *v) {
@@ -236,6 +257,16 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "antialias")) g_antialias = SDL_strcasecmp(v, "off") == 0 ? 0 : SDL_atoi(v);
         else if (!strcmp(k, "double_sided")) g_double_sided = on;
         else if (!strcmp(k, "smooth_motion")) g_interp = on;
+        else if (!strcmp(k, "smooth_textures")) g_smooth_textures = on;
+        else if (!strcmp(k, "smooth_menus")) g_smooth_menus = on;
+        else if (!strcmp(k, "smooth_text")) g_smooth_text = on;
+        else if (!strcmp(k, "crt")) g_crt = on;
+        else if (!strcmp(k, "crt_mask")) g_crt_mask = !SDL_strcasecmp(v, "none") ? 0 : !SDL_strcasecmp(v, "grille") ? 1 : !SDL_strcasecmp(v, "shadow") ? 3 : 2;
+        else if (!strcmp(k, "crt_scanlines")) g_crt_scanlines = unit(v);
+        else if (!strcmp(k, "crt_mask_strength")) g_crt_mask_strength = unit(v);
+        else if (!strcmp(k, "crt_glow")) g_crt_glow = unit(v);
+        else if (!strcmp(k, "crt_curve")) g_crt_curve = unit(v);
+        else if (!strcmp(k, "crt_detail")) g_crt_detail = unit(v);
         else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
         return;
     }
@@ -583,4 +614,10 @@ int input_ini_keys_for(const char *section, const char *button, char (*keys_out)
         if (ini_parse(t->line[i], sec, sizeof sec, k, sizeof k, v, sizeof v) == 2 &&
             !SDL_strcasecmp(sec, section) && value_has(v, button)) SDL_strlcpy(keys_out[n++], k, 48);
     return n;
+}
+
+/* --set KEY=VALUE (tests): a [graphics] setting; headless runs don't read the ini */
+void input_set_graphics(const char *kv) {
+    char k[64], v[64];
+    if (sscanf(kv, "%63[^=]=%63s", k, v) == 2) { char sec[] = "graphics"; bind(sec, k, v); }
 }

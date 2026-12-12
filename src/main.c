@@ -49,6 +49,7 @@ extern const char *g_wav_path;
 extern int g_stall_frames;
 void diag_start_watchdog(void);
 void input_init(const char *ini_path);
+void input_set_graphics(const char *kv);
 int host_add_press(const char *spec);
 int host_add_ramdump(const char *spec);
 int host_add_aim(const char *spec);
@@ -90,6 +91,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--skip-intros") && i + 1 < argc) cli_skip = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--language") && i + 1 < argc) cli_lang = language_from_name(argv[++i]);
         else if (!strcmp(argv[i], "--antialias") && i + 1 < argc) cli_aa = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--set") && i + 1 < argc) input_set_graphics(argv[++i]);
         else if (!strcmp(argv[i], "--smooth-motion") && i + 1 < argc) cli_smooth = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--renderer") && i + 1 < argc) { i++; cli_renderer = !strcmp(argv[i], "gpu"); }
     }

@@ -120,6 +120,7 @@ void host_save_shot_now(void);
 
 /* Input (input.c). */
 void input_init(const char *ini_path);
+void input_set_graphics(const char *kv);
 uint16_t input_buttons(void);
 void input_gamepad_added(uint32_t id);
 void input_gamepad_removed(uint32_t id);

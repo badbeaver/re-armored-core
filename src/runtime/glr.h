@@ -35,6 +35,13 @@ extern int g_draw_area[4];   /* x1, y1, x2, y2 (inclusive, native pixels) */
 
 int glr_init(struct SDL_Window *win);
 int glr_ready(void);
+/* CRT look (settings; see glr.c) */
+extern int g_crt, g_crt_mask;
+extern float g_crt_scanlines, g_crt_mask_strength, g_crt_glow, g_crt_curve, g_crt_detail;
+
+/* smoothed textures (settings): the world's, menu pictures and icons, text and cockpit display */
+extern int g_smooth_textures, g_smooth_menus, g_smooth_text;
+
 int glr_set_scale(int s, int msaa);  /* s 0/1 turns the hi-res target off; returns the scale used */
 int glr_samples(void);       /* MSAA samples in use (1: none) */
 int glr_scale(void);

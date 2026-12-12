@@ -84,6 +84,7 @@ extern uint16_t vram[512][1024];
     X(void, UseProgram, (GLuint)) \
     X(GLint, GetUniformLocation, (GLuint, const GLchar *)) \
     X(void, Uniform1i, (GLint, GLint)) \
+    X(void, Uniform1f, (GLint, GLfloat)) \
     X(void, Uniform2f, (GLint, GLfloat, GLfloat)) \
     X(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat)) \
     X(void, DrawArrays, (GLenum, GLint, GLsizei)) \
@@ -159,7 +160,8 @@ typedef struct {
     uint32_t lim;
 } GV;
 
-enum { F_TEXTURED = 1, F_RAW = 2, F_SPRITE = 4, F_FLIPX = 8, F_FLIPY = 16, F_DIRECT = 32, F_SHADED = 64, F_PERSP = 128 };
+enum { F_TEXTURED = 1, F_RAW = 2, F_SPRITE = 4, F_FLIPX = 8, F_FLIPY = 16, F_DIRECT = 32, F_SHADED = 64, F_PERSP = 128,
+       F_SMOOTH = 256, F_CUBIC = 512 };   /* texels mixed with their neighbours; F_CUBIC: 4 x 4 of them */
 
 static const char *DRAW_VS =
     "#version 330 core\n"
@@ -184,15 +186,71 @@ static const char *DRAW_FS =
     "out vec4 o_col;\n"
     "uint px(int x, int y) { return texelFetch(u_vram, ivec2(x & 1023, y & 511), 0).r; }\n"
     "vec4 out5(uvec3 c) { return vec4(vec3(c << 3u) / 255.0, 1.0); }\n"
+    "/* the texel at u, v: texture window, page and palette applied; 0: transparent */\n"
+    "uint texel(int u, int v) {\n"
+    "  uint win = v_info.z;\n"
+    "  int mx = int(win & 31u), my = int((win >> 5) & 31u), ox = int((win >> 10) & 31u), oy = int((win >> 15) & 31u);\n"
+    "  u = (u & ~(mx * 8)) | ((ox & mx) * 8); v = (v & ~(my * 8)) | ((oy & my) * 8);\n"
+    "  u &= 255; v &= 255;\n"
+    "  uint tex = v_info.x;\n"
+    "  int tpx = int(tex & 15u) * 64, tpy = int((tex >> 4) & 1u) * 256, depth = int((tex >> 5) & 3u);\n"
+    "  int cx = int(v_info.y & 63u) * 16, cy = int((v_info.y >> 6) & 511u);\n"
+    "  if (depth == 0) { uint w = px(tpx + (u >> 2), tpy + v); return px(cx + int((w >> uint((u & 3) * 4)) & 15u), cy); }\n"
+    "  if (depth == 1) { uint w = px(tpx + (u >> 1), tpy + v); return px(cx + int((w >> uint((u & 1) * 8)) & 255u), cy); }\n"
+    "  return px(tpx + u, tpy + v);\n"
+    "}\n"
+    "vec4 cubic(float f) {                  /* Catmull-Rom weights for texels -1 to 2 */\n"
+    "  return vec4(((-0.5 * f + 1.0) * f - 0.5) * f, (1.5 * f - 2.5) * f * f + 1.0, ((-1.5 * f + 2.0) * f + 0.5) * f, (0.5 * f - 0.5) * f * f);\n"
+    "}\n"
+    "/* Texture colour (5-bit scale, fractions kept) at p, where texel centres are whole numbers,\n"
+    " * mixed from the texels around it inside lo-hi. kind: 0 sprite (p counts from its corner),\n"
+    " * 1 polygon, 2 upload. */\n"
+    "vec3 smooth_texel(vec2 p, ivec2 lo, ivec2 hi, int kind, uint flags) {\n"
+    "  p = clamp(p, vec2(lo), vec2(hi));\n"
+    "  ivec2 i = ivec2(floor(p)); vec2 f = p - vec2(i);\n"
+    "  bool four = (flags & 512u) != 0u;\n"
+    "  vec4 wx = four ? cubic(f.x) : vec4(0.0, 1.0 - f.x, f.x, 0.0), wy = four ? cubic(f.y) : vec4(0.0, 1.0 - f.y, f.y, 0.0);\n"
+    "  vec3 sum = vec3(0.0), mn = vec3(31.0), mx = vec3(0.0); float a = 0.0, stp = 0.0;\n"
+    "  for (int y = four ? 0 : 1; y < (four ? 4 : 3); y++)\n"
+    "    for (int x = four ? 0 : 1; x < (four ? 4 : 3); x++) {\n"
+    "      ivec2 c = clamp(i + ivec2(x, y) - 1, lo, hi);\n"
+    "      if (kind == 0) c = ivec2(int((flags >> 16) & 255u), int(flags >> 24)) + ivec2((flags & 8u) != 0u ? -c.x : c.x, (flags & 16u) != 0u ? -c.y : c.y);\n"
+    "      uint t = kind == 2 ? px(c.x, c.y) : texel(c.x, c.y);\n"
+    "      if (t == 0u && kind != 2) continue;\n"
+    "      float w = wx[x] * wy[y];\n"
+    "      vec3 k = vec3(t & 31u, (t >> 5) & 31u, (t >> 10) & 31u);\n"
+    "      a += w; sum += k * w; mn = min(mn, k); mx = max(mx, k);\n"
+    "      if ((t & 0x8000u) != 0u) stp += w;\n"
+    "    }\n"
+    "  if (a < 0.499) discard;\n"
+    "  if (kind != 2 && u_pass == 1 && stp >= a * 0.5) discard;\n"
+    "  if (kind != 2 && u_pass == 2 && stp < a * 0.5) discard;\n"
+    "  return clamp(sum / a, mn, mx);\n"
+    "}\n"
     "void main() {\n"
     "  uint flags = v_info.w;\n"
     "  if ((flags & 32u) != 0u) {          /* upload: native pixels as they are */\n"
+    "    if ((flags & 256u) != 0u) {\n"
+    "      vec3 c = smooth_texel(v_uv - 0.5, ivec2(v_info.xy & 0xFFFFu), ivec2(v_info.xy >> 16u), 2, flags);\n"
+    "      o_col = vec4(c * 8.0 / 255.0, 1.0); return;\n"
+    "    }\n"
     "    uint t = px(int(floor(v_uv.x)), int(floor(v_uv.y)));\n"
     "    o_col = out5(uvec3(t & 31u, (t >> 5) & 31u, (t >> 10) & 31u)); return;\n"
     "  }\n"
     "  if ((flags & 1u) == 0u) {           /* untextured */\n"
     "    uvec3 c = (flags & 64u) != 0u ? uvec3(floor(v_col + 1e-3)) : uvec3(v_flat + 0.5);\n"
     "    o_col = out5(c >> 3u); return;\n"
+    "  }\n"
+    "  if ((flags & 256u) != 0u) {         /* smoothed */\n"
+    "    bool sprite = (flags & 4u) != 0u, persp = (flags & 128u) != 0u;\n"
+    "    /* Textures of neighbouring polygons usually end and begin with whole texels (0-63, 0-63):\n"
+    "     * with perspective texel centres are at whole numbers, so the picture runs on across. */\n"
+    "    vec2 p = v_uv - 0.5; ivec2 lo = ivec2(v_lim & 255u, (v_lim >> 8) & 255u), hi = ivec2((v_lim >> 16) & 255u, v_lim >> 24);\n"
+    "    if (persp) p = v_uv / max(v_q, 1e-6);\n"
+    "    if (sprite) { lo = ivec2(0); hi = ivec2(v_lim & 0xFFFFu, v_lim >> 16); }\n"
+    "    vec3 c = smooth_texel(p, lo, hi, sprite ? 0 : 1, flags);\n"
+    "    if ((flags & 2u) == 0u) c = min(c * ((flags & 64u) != 0u ? v_col : v_flat) / 128.0, vec3(31.0));\n"
+    "    o_col = vec4(c * 8.0 / 255.0, 1.0); return;\n"
     "  }\n"
     "  int u, v;\n"
     "  if ((flags & 4u) != 0u) {           /* sprite: base +- whole native pixels */\n"
@@ -206,17 +264,7 @@ static const char *DRAW_FS =
     "      t = clamp(t / max(v_q, 1e-6), vec2(v_lim & 255u, (v_lim >> 8) & 255u), vec2((v_lim >> 16) & 255u, v_lim >> 24));\n"
     "    u = int(floor(t.x + 1e-3)); v = int(floor(t.y + 1e-3));\n"
     "  }\n"
-    "  uint win = v_info.z;\n"
-    "  int mx = int(win & 31u), my = int((win >> 5) & 31u), ox = int((win >> 10) & 31u), oy = int((win >> 15) & 31u);\n"
-    "  u = (u & ~(mx * 8)) | ((ox & mx) * 8); v = (v & ~(my * 8)) | ((oy & my) * 8);\n"
-    "  u &= 255; v &= 255;\n"
-    "  uint tex = v_info.x;\n"
-    "  int tpx = int(tex & 15u) * 64, tpy = int((tex >> 4) & 1u) * 256, depth = int((tex >> 5) & 3u);\n"
-    "  int cx = int(v_info.y & 63u) * 16, cy = int((v_info.y >> 6) & 511u);\n"
-    "  uint t;\n"
-    "  if (depth == 0) { uint w = px(tpx + (u >> 2), tpy + v); t = px(cx + int((w >> uint((u & 3) * 4)) & 15u), cy); }\n"
-    "  else if (depth == 1) { uint w = px(tpx + (u >> 1), tpy + v); t = px(cx + int((w >> uint((u & 1) * 8)) & 255u), cy); }\n"
-    "  else t = px(tpx + u, tpy + v);\n"
+    "  uint t = texel(u, v);\n"
     "  if (t == 0u) discard;\n"
     "  bool stp = (t & 0x8000u) != 0u;\n"
     "  if (u_pass == 1 && stp) discard;\n"
@@ -569,6 +617,14 @@ static void sync_texture(const GlrPrim *p, int umin, int vmin, int umax, int vma
     if (dirty_tex || dirty_clut) { glr_flush(); upload_dirty(); }
 }
 
+/* How to enlarge a texture (settings): world textures, pictures and icons in menus, and
+ * text and the cockpit display each have their own switch. persp: on a 3D polygon. */
+static uint32_t smooth_flags(const GlrPrim *p, int persp, int w, int h) {
+    if (persp) return !aim_in_mission() ? (g_smooth_menus ? F_SMOOTH | F_CUBIC : 0) : g_smooth_textures ? F_SMOOTH : 0;
+    if (p->depth == 2 || (w >= 64 && h >= 64)) return g_smooth_menus ? F_SMOOTH | F_CUBIC : 0;
+    return g_smooth_text ? F_SMOOTH : 0;
+}
+
 static void set_state(int semi, int semi_mode, int textured, int split_ok) {
     want.blend = semi ? semi_mode + 1 : 0;
     want.split = semi && textured && split_ok;
@@ -593,8 +649,13 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
         tex_words(p, &tex, &clut, &win);
         if (a->q > 0 && b->q > 0 && c->q > 0) {
             flags |= F_PERSP;
-            lim = (uint32_t)umin | (uint32_t)vmin << 8 | (uint32_t)umax << 16 | (uint32_t)vmax << 24;
         }
+        flags |= smooth_flags(p, flags & F_PERSP, umax - umin, vmax - vmin);
+        if (!(flags & F_PERSP)) {   /* an even width: the last column is the next letter's */
+            if (umax > umin && !((umax - umin) & 1)) umax--;
+            if (vmax > vmin && !((vmax - vmin) & 1)) vmax--;
+        }
+        lim = (uint32_t)umin | (uint32_t)vmin << 8 | (uint32_t)umax << 16 | (uint32_t)vmax << 24;
     }
     set_state(p->semi, p->semi_mode, p->textured, 1);
     want.seam = p->seam;
@@ -619,7 +680,7 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
 
 /* A quad over native pixels [x, x+w) x [y, y+h); (u0,v0)-(u1,v1) at its corners. */
 static void quad(int x, int y, int w, int h, float u0, float v0, float u1, float v1, int r, int g, int b,
-                 uint32_t tex, uint32_t clut, uint32_t win, uint32_t flags) {
+                 uint32_t tex, uint32_t clut, uint32_t win, uint32_t flags, uint32_t lim) {
     GV *o = reserve(6);
     float X0 = (float)(x * S), Y0 = (float)(y * S), X1 = (float)((x + w) * S), Y1 = (float)((y + h) * S);
     GV c[4] = {{X0, Y0, u0, v0}, {X1, Y0, u1, v0}, {X0, Y1, u0, v1}, {X1, Y1, u1, v1}};
@@ -627,7 +688,7 @@ static void quad(int x, int y, int w, int h, float u0, float v0, float u1, float
     for (int i = 0; i < 6; i++) {
         o[i] = c[idx[i]];
         o[i].r = (uint8_t)r; o[i].g = (uint8_t)g; o[i].b = (uint8_t)b; o[i].a = 255;
-        o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags;
+        o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags; o[i].lim = lim;
     }
 }
 
@@ -640,16 +701,16 @@ void glr_rect(int x, int y, int w, int h, int u0, int v0, int r, int g, int b, i
         sync_texture(p, umin, vmin, umax, vmax);
         tex_words(p, &tex, &clut, &win);
         flags = F_TEXTURED | F_SPRITE | (p->raw ? F_RAW : 0) | (flip_x ? F_FLIPX : 0) | (flip_y ? F_FLIPY : 0) |
-                ((uint32_t)(u0 & 255) << 16) | ((uint32_t)(v0 & 255) << 24);
+                ((uint32_t)(u0 & 255) << 16) | ((uint32_t)(v0 & 255) << 24) | smooth_flags(p, 0, w, h);
     }
     set_state(semi, p->semi_mode, p->textured, 1);
-    quad(x, y, w, h, 0, 0, (float)w, (float)h, r, g, b, tex, clut, win, flags);
+    quad(x, y, w, h, 0, 0, (float)w, (float)h, r, g, b, tex, clut, win, flags, (uint32_t)(w - 1) | (uint32_t)(h - 1) << 16);
 }
 
 void glr_block(int x, int y, int r, int g, int b, int semi, int semi_mode) {
     if (!S) return;
     set_state(semi, semi_mode, 0, 0);
-    quad(x, y, 1, 1, 0, 0, 0, 0, r, g, b, 0, 0, 0, 0);
+    quad(x, y, 1, 1, 0, 0, 0, 0, r, g, b, 0, 0, 0, 0, 0);
 }
 
 void glr_fill(int x, int y, int w, int h, uint16_t c) {
@@ -671,7 +732,8 @@ void glr_upload(int x, int y, int w, int h) {
     upload_dirty();
     want.blend = 0; want.split = 0; want.seam = 0; want.x0 = 0; want.y0 = 0; want.x1 = 1023; want.y1 = 511;
     int w1 = x + w > 1024 ? 1024 - x : w, h1 = y + h > 512 ? 512 - y : h;
-    quad(x, y, w1, h1, (float)x, (float)y, (float)(x + w1), (float)(y + h1), 0, 0, 0, 0, 0, 0, F_DIRECT);
+    quad(x, y, w1, h1, (float)x, (float)y, (float)(x + w1), (float)(y + h1), 0, 0, 0,
+         (uint32_t)x | (uint32_t)(x + w1 - 1) << 16, (uint32_t)y | (uint32_t)(y + h1 - 1) << 16, 0, F_DIRECT | (g_smooth_menus ? F_SMOOTH | F_CUBIC : 0), 0);
     glr_flush();
 }
 
@@ -1005,9 +1067,208 @@ static void resolve(void) {
     GL(BindFramebuffer)(GL_FRAMEBUFFER, 0);
 }
 
+/* ---- CRT look --------------------------------------------------------------------------- */
+
+/* What a TV does to the picture, in linear light (averages of light, not of pixel values):
+ *  1. line_tex: one row per TV line, as wide as the output. The hi-res picture is averaged
+ *     over the line's height and blurred a little along it, as the beam does.
+ *     detail_tex: the same picture at the output's full height, for the "detail" setting.
+ *  2. glow_tex: line_tex small and blurred: light scattered in the glass.
+ *  3. Each line is a beam with a Gaussian profile, wider the brighter it is (per colour),
+ *     the lines add up, and the phosphor mask splits the result into coloured stripes.
+ * Neither step makes the picture darker on average: a profile's area is 1, and the mask puts
+ * the light it takes from the dark stripes into the lit ones, as far as they can take it. */
+
+static const char *CRT_LINE_FS =
+    "#version 330 core\n"
+    "uniform sampler2D u_tex; uniform vec4 u_src; uniform float u_px;   /* u_px: a native pixel's width in u */\n"
+    "uniform int u_rows;   /* samples down a row */\n"
+    "in vec2 v_uv; out vec4 o_col;\n"
+    "void main() {\n"
+    "  vec2 half_t = 0.5 / vec2(textureSize(u_tex, 0)), lo = u_src.xy + half_t, hi = u_src.zw - half_t;\n"
+    "  float row = abs(dFdy(v_uv.y));\n"
+    "  vec3 sum = vec3(0.0); float ws = 0.0;\n"
+    "  for (int i = -5; i <= 5; i++) {\n"
+    "    float d = float(i) * 0.22, w = exp(-d * d / (2.0 * 0.38 * 0.38));\n"
+    "    for (int j = 0; j < u_rows; j++) {\n"
+    "      vec2 p = v_uv + vec2(d * u_px, row * ((float(j) + 0.5) / float(u_rows) - 0.5));\n"
+    "      sum += w * pow(textureLod(u_tex, clamp(p, lo, hi), 0.0).rgb, vec3(2.5)); ws += w;\n"
+    "    }\n"
+    "  }\n"
+    "  o_col = vec4(sum / ws, 1.0);\n"
+    "}\n";
+
+static const char *CRT_BLUR_FS =
+    "#version 330 core\n"
+    "uniform sampler2D u_tex; uniform vec2 u_step;\n"
+    "in vec2 v_uv; out vec4 o_col;\n"
+    "void main() {\n"
+    "  vec3 sum = vec3(0.0); float ws = 0.0;\n"
+    "  for (int i = -8; i <= 8; i++) { float w = exp(-float(i * i) / 24.0); sum += w * texture(u_tex, v_uv + u_step * float(i)).rgb; ws += w; }\n"
+    "  o_col = vec4(sum / ws, 1.0);\n"
+    "}\n";
+
+static const char *CRT_FS =
+    "#version 330 core\n"
+    "uniform sampler2D u_line, u_detail, u_glow;\n"
+    "uniform vec4 u_set;    /* scanlines, mask strength, glow, detail */\n"
+    "uniform vec4 u_geo;    /* curvature, lines, mask kind, stripe width in pixels */\n"
+    "uniform vec2 u_out;    /* the picture's size in pixels */\n"
+    "in vec2 v_uv; out vec4 o_col;\n"
+    "/* Light at distance d (in lines) from the middle of a line of brightness l: a bell of area 1,\n"
+    " * thin where dark, wide and flat-topped where bright; averaged over the pixel (px lines high). */\n"
+    "vec3 beam(float d, vec3 l, float px) {\n"
+    "  vec3 a = 1.414 * mix(vec3(0.5), 0.03 + 0.27 * pow(l, vec3(1.0 / 3.0)) + 0.07 * l * l * l, u_set.x);\n"
+    "  vec3 b = 2.0 + 2.0 * u_set.x * pow(l, vec3(0.25)), q = 1.0 / b, sum = vec3(0.0);\n"
+    "  for (int i = -1; i <= 1; i++) sum += exp(-pow(abs(vec3(d + float(i) * px / 3.0)) / a, b));\n"
+    "  /* area: 2 a q Gamma(q), Gamma by a fit for 0.25-0.5 */\n"
+    "  return sum / 3.0 / (2.0 * a * (1.0 + q * (-0.5772 + q * (0.9891 - q * 0.75))));\n"
+    "}\n"
+    "void main() {\n"
+    "  vec2 c = v_uv * 2.0 - 1.0;\n"
+    "  c *= 1.0 + u_geo.x * vec2(0.06, 0.08) * c.yx * c.yx;\n"
+    "  vec2 uv = c * 0.5 + 0.5;\n"
+    "  float edge = 1.0;\n"
+    "  if (u_geo.x > 0.0) {                /* rounded corners, a soft pixel wide */\n"
+    "    float r = 0.03 * u_out.y * u_geo.x;\n"
+    "    vec2 q = abs(c) * u_out * 0.5 - (u_out * 0.5 - r);\n"
+    "    edge = clamp(r - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)), 0.0, 1.0);\n"
+    "  }\n"
+    "  float n = u_geo.y, y = uv.y * n, k0 = floor(y - 0.5);\n"
+    "  vec3 own = u_set.w > 0.0 ? textureLod(u_detail, uv, 0.0).rgb : vec3(0.0), sum = vec3(0.0);\n"
+    "  for (int k = -1; k <= 2; k++) {\n"
+    "    float line = clamp(k0 + float(k), 0.0, n - 1.0) + 0.5, d = y - (k0 + float(k) + 0.5);\n"
+    "    vec3 l = mix(textureLod(u_line, vec2(uv.x, line / n), 0.0).rgb, own, u_set.w);\n"
+    "    sum += l * beam(d, clamp(l, 0.0, 1.0), n / u_out.y);\n"
+    "  }\n"
+    "  sum = mix(sum, textureLod(u_glow, uv, 0.0).rgb, 0.35 * u_set.z);\n"
+    "  int kind = int(u_geo.z);\n"
+    "  if (kind > 0) {\n"
+    "    ivec2 p = ivec2(gl_FragCoord.xy / u_geo.w);\n"
+    "    float f = 1.0 / 3.0;\n"
+    "    bool gap = false;\n"
+    "    if (kind == 2) { gap = (p.y + ((p.x / 3) & 1) * 2) % 4 == 0; f = 0.25; }\n"
+    "    if (kind == 3) p.x += ((p.y / 2) & 1) * 2;\n"
+    "    int s = p.x % 3;\n"
+    "    bvec3 on = gap ? bvec3(false) : bvec3(s == 0, s == 1, s == 2);\n"
+    "    vec3 lit = min(sum / f, vec3(1.0)), dark = (sum - lit * f) / (1.0 - f);\n"
+    "    sum = mix(sum, vec3(on.r ? lit.r : dark.r, on.g ? lit.g : dark.g, on.b ? lit.b : dark.b), u_set.y);\n"
+    "  }\n"
+    "  o_col = vec4(pow(clamp(sum, 0.0, 1.0), vec3(1.0 / 2.2)) * edge, 1.0);\n"
+    "}\n";
+
+static GLuint crt_line_prog, crt_blur_prog, crt_prog;
+typedef struct { GLuint tex, fbo; int w, h; } Pass;
+static Pass line_pass, detail_pass, glow_a, glow_b;
+static int crt_source;          /* show() draws with crt_line_prog, this many samples down a row */
+static float crt_native_w;      /* the picture's width in native pixels */
+
+static void pass_target(Pass *p, int w, int h) {
+    if (p->w != w || p->h != h) {
+        if (!p->tex) GL(GenTextures)(1, &p->tex);
+        GL(BindTexture)(GL_TEXTURE_2D, p->tex);
+        GL(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, NULL);
+        GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if (!p->fbo) GL(GenFramebuffers)(1, &p->fbo);
+        GL(BindFramebuffer)(GL_FRAMEBUFFER, p->fbo);
+        GL(FramebufferTexture2D)(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, p->tex, 0);
+        p->w = w; p->h = h;
+    }
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, p->fbo);
+    GL(Viewport)(0, 0, w, h);
+    GL(ClearColor)(0, 0, 0, 1);
+    GL(Clear)(GL_COLOR_BUFFER_BIT);
+}
+
+static void draw_frame(int x, int y, int w, int h, int tw, int th, int linear, int flip);
+
+static GLint uni(GLuint prog, const char *name) { return GL(GetUniformLocation)(prog, name); }
+
+static void crt_quad(GLuint prog, float x0, float y0, float x1, float y1) {
+    GL(Uniform4f)(uni(prog, "u_rect"), x0, y0, x1, y1);
+    GL(Uniform4f)(uni(prog, "u_src"), 0, 0, 1, 1);
+    GL(DrawArrays)(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+static void crt_blur(const Pass *src, Pass *dst, int w, int h, float sx, float sy) {
+    pass_target(dst, w, h);
+    GL(UseProgram)(crt_blur_prog);
+    GL(BindTexture)(GL_TEXTURE_2D, src->tex);
+    GL(Uniform1i)(uni(crt_blur_prog, "u_tex"), 0);
+    GL(Uniform2f)(uni(crt_blur_prog, "u_step"), sx, sy);
+    crt_quad(crt_blur_prog, -1, -1, 1, 1);
+}
+
+/* Draw the current frame as a TV would into framebuffer fbo. Returns 0 if it can't. */
+static int crt_frame(GLuint fbo, int x, int y, int w, int h, int tw, int th, int flip) {
+    static int failed;
+    if (failed || w <= 0 || h <= 0 || frame.pw <= 0 || frame.ph <= 0) return 0;
+    if (!crt_prog) {
+        crt_line_prog = program(SHOW_VS, CRT_LINE_FS);
+        crt_blur_prog = program(SHOW_VS, CRT_BLUR_FS);
+        crt_prog = program(SHOW_VS, CRT_FS);
+        if (!crt_line_prog || !crt_blur_prog || !crt_prog) { failed = 1; crt_prog = 0; return 0; }
+    }
+    /* the picture's lines and columns; the software renderer's picture is larger */
+    int lines = frame.ph, cols = frame.pw, s = gpu_scale();
+    if (!frame.gl && s > 1 && lines % s == 0 && lines / s >= 200) { lines /= s; cols /= s; }
+    crt_native_w = (float)cols;
+    if (lines > 300) lines /= 2;                      /* interlaced: a field's lines */
+    GL(BindVertexArray)(vao);
+    GL(Disable)(GL_SCISSOR_TEST);
+    GL(Disable)(GL_STENCIL_TEST);
+    GL(Disable)(GL_BLEND);
+    GL(ActiveTexture)(GL_TEXTURE0);
+    crt_source = 4;
+    pass_target(&line_pass, w, lines);
+    draw_frame(0, 0, w, lines, w, lines, 1, 0);
+    if (g_crt_detail > 0) {
+        crt_source = 1;
+        pass_target(&detail_pass, w, h);
+        draw_frame(0, 0, w, h, w, h, 1, 0);
+    }
+    crt_source = 0;
+    int gh = 144, gw = gh * w / h;
+    crt_blur(&line_pass, &glow_a, gw, gh, 1.0f / (float)gw, 0);
+    crt_blur(&glow_a, &glow_b, gw, gh, 0, 1.0f / (float)gh);
+
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, fbo);
+    GL(Viewport)(0, 0, tw, th);
+    GL(UseProgram)(crt_prog);
+    GL(Uniform1i)(uni(crt_prog, "u_line"), 0);
+    GL(Uniform1i)(uni(crt_prog, "u_detail"), 2);
+    GL(Uniform1i)(uni(crt_prog, "u_glow"), 3);
+    GL(ActiveTexture)(GL_TEXTURE2); GL(BindTexture)(GL_TEXTURE_2D, detail_pass.tex);
+    GL(ActiveTexture)(GL_TEXTURE3); GL(BindTexture)(GL_TEXTURE_2D, glow_b.tex);
+    GL(ActiveTexture)(GL_TEXTURE0); GL(BindTexture)(GL_TEXTURE_2D, line_pass.tex);
+    GL(Uniform4f)(uni(crt_prog, "u_set"), g_crt_scanlines, g_crt_mask_strength, g_crt_glow, g_crt_detail);
+    GL(Uniform4f)(uni(crt_prog, "u_geo"), g_crt_curve, (float)lines, (float)g_crt_mask, (float)(th > 2400 ? th / 1200 : 1));
+    GL(Uniform2f)(uni(crt_prog, "u_out"), (float)w, (float)h);
+    float sx = 2.0f / (float)tw, sy = 2.0f / (float)th, x0 = (float)x * sx - 1, x1 = (float)(x + w) * sx - 1;
+    float top = flip ? 1 - (float)y * sy : (float)y * sy - 1, bottom = flip ? 1 - (float)(y + h) * sy : (float)(y + h) * sy - 1;
+    crt_quad(crt_prog, x0, top, x1, bottom);
+    return 1;
+}
+
 /* ---- presenting -------------------------------------------------------------------------- */
 
 static void show(GLuint tex, float u0, float v0, float u1, float v1, float x0, float y0, float x1, float y1, int linear) {
+    if (crt_source) {            /* first step of the CRT look */
+        GL(UseProgram)(crt_line_prog);
+        GL(BindTexture)(GL_TEXTURE_2D, tex);
+        GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        GL(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        GL(Uniform1i)(uni(crt_line_prog, "u_tex"), 0);
+        GL(Uniform4f)(uni(crt_line_prog, "u_rect"), x0, y0, x1, y1);
+        GL(Uniform4f)(uni(crt_line_prog, "u_src"), u0, v0, u1, v1);
+        GL(Uniform1i)(uni(crt_line_prog, "u_rows"), crt_source);
+        GL(Uniform1f)(uni(crt_line_prog, "u_px"), (u1 - u0) / ((x1 - x0) * 0.5f) / crt_native_w);
+        GL(DrawArrays)(GL_TRIANGLE_STRIP, 0, 4);
+        return;
+    }
     GL(UseProgram)(show_prog);
     GL(BindVertexArray)(vao);
     GL(ActiveTexture)(GL_TEXTURE0);
@@ -1069,13 +1330,17 @@ void glr_present_to_window(int ww, int wh, int px, int py, int pw, int ph, int l
     GL(Viewport)(0, 0, ww, wh);
     GL(ClearColor)(0, 0, 0, 1);
     GL(Clear)(GL_COLOR_BUFFER_BIT);
-    draw_frame(px, py, pw, ph, ww, wh, linear, 1);
+    if (!g_crt || !crt_frame(0, px, py, pw, ph, ww, wh, 1)) draw_frame(px, py, pw, ph, ww, wh, linear, 1);
 }
 
 /* The current frame at its own size (picture * S, or the software picture), read
  * back top row first into rgba (XBGR8888); returns the size. */
 int glr_read_frame(uint32_t **rgba, size_t *cap, int *w, int *h) {
     int W = frame.gl ? frame.pw * S : frame.pw, H = frame.gl ? frame.ph * S : frame.ph;
+    static int tv_w = -1, tv_h;  /* AC_CRT_SHOT=WxH (tests): the picture with the CRT look, at this size */
+    if (tv_w < 0) { const char *e = getenv("AC_CRT_SHOT"); if (!e || sscanf(e, "%dx%d", &tv_w, &tv_h) != 2) tv_w = 0; }
+    int tv = g_crt && tv_w > 0;
+    if (tv) { W = tv_w; H = tv_h; }
     if (W <= 0 || H <= 0) return 0;
     resolve();
     if (shot_w != W || shot_h != H) { make_target(&shot_tex, &shot_fbo, W, H, GL_NEAREST); shot_w = W; shot_h = H; }
@@ -1083,7 +1348,7 @@ int glr_read_frame(uint32_t **rgba, size_t *cap, int *w, int *h) {
     GL(Viewport)(0, 0, W, H);
     GL(ClearColor)(0, 0, 0, 1);
     GL(Clear)(GL_COLOR_BUFFER_BIT);
-    draw_frame(0, 0, W, H, W, H, 0, 0);
+    if (!tv || !crt_frame(shot_fbo, 0, 0, W, H, W, H, 0)) draw_frame(0, 0, W, H, W, H, 0, 0);
     if ((size_t)W * H > *cap) { free(*rgba); *cap = (size_t)W * H; *rgba = malloc(*cap * 4); }
     GL(PixelStorei)(GL_PACK_ALIGNMENT, 4);
     GL(ReadPixels)(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, *rgba);
