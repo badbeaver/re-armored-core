@@ -215,9 +215,7 @@ splat calls functions (harmless, never called).
 - Overlay: Dear ImGui (SDL3 + SDL_Renderer backends) in `overlay.cpp`. It edits the
   ini line by line (`input_ini_set`, keeping comments; missing sections are added)
   and reloads the bindings; tested in `input_test`.
-- Not done: a depth buffer, filling the hairline gaps left
-  where a vertex lies on a neighbour's edge.
-  The game's GTE output is integer pixels, so wobble remains at any scale.
+- Not done: a depth buffer.
 
 ## Distant detail notes
 
@@ -249,8 +247,18 @@ splat calls functions (harmless, never called).
 - `AC_GAPS=1` clears the picture to magenta in missions, to show gaps. Slivers (4 px wide
   at most) per picture at 4x, before -> now: training arena 259 -> 135, sewers 1922 ->
   1661, bridge and sea 1512 -> 1160. The last two include thin strips of open background.
-  What is left is mostly hairlines, where a corner lies on a neighbour's edge; the 1x
-  picture has them too.
+  What was left was mostly hairlines, where a corner lies on a neighbour's edge (the 1x
+  picture has them too): closed by the borders below.
+- Borders (gpu.c seam_borders): polygons at least 24 native pixels wide or high whose
+  corners are all projected get a strip along each outer edge in the edge's own texels,
+  a quarter native pixel wide. The game draws back to front, so no depth buffer is needed;
+  outlines grow by that much. Slivers per picture at 4x: arena 135 -> 12, bridge and sea
+  1160 -> 635, sewers 1666 -> 1598; what is left in the last two is nearly all real
+  background. `AC_SEAM=0` turns them off to compare.
+- Water is averaged with the black behind it, so overlapping would leave a bright line.
+  A stencil buffer marks water polygons and their borders (5/8 native pixel): a border is
+  drawn only where there is no water yet, and later water skips it. Not in the software
+  renderer, which still shows those lines.
 - Perspective-correct textures (`perspective`): the tag also gives each corner's 1 / depth
   (`interp_unit`). When every corner of a polygon has it, u/z, v/z and 1/z are interpolated
   and divided per pixel, in both renderers; otherwise the texture stays affine. Positions
@@ -292,8 +300,10 @@ splat calls functions (harmless, never called).
   copies: stretched floor strips).
 - A polygon moves only if all its corners but one at most are matched.
 - A picture where over 8% of the vertices found no match within the limit (a camera
-  snap, a cut) is shown as it is. In-between frames start from the real picture, not
-  from black, so a gap between moved polygons does not show.
+  snap, a cut) is shown as it is. In-between frames start from the
+  game's own clear colour, and the real picture is put only where nothing was drawn
+  (stencil), so a gap between moved polygons does not show. Starting from the real
+  picture blended water onto itself: the sea flickered between brightness 38 and 51.
 - Left over: a floor tile is now and then still matched to a neighbouring copy (a faint
   edge for one frame). If it matters: solve the camera's movement between pictures from
   the GTE matrices of the instances and pair static copies by it.

@@ -18,7 +18,13 @@ typedef struct {
     int textured, raw, shaded, semi, semi_mode;
     int tpx, tpy, depth, clut_x, clut_y;
     int tw_mask_x, tw_mask_y, tw_off_x, tw_off_y;
+    int seam;                /* large semi-transparent polygons: GLR_BODY or GLR_BORDER, else 0 */
 } GlrPrim;
+
+/* A thin border drawn around a large semi-transparent polygon closes the crack to its
+ * neighbour. A pixel must not be blended twice there: the border is drawn only where no
+ * such polygon is yet, and a polygon skips its neighbours' borders. */
+enum { GLR_BORDER = 1, GLR_BODY = 2 };
 
 extern int g_draw_area[4];   /* x1, y1, x2, y2 (inclusive, native pixels) */
 

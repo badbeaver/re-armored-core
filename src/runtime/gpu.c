@@ -140,6 +140,7 @@ typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy, dx, dy, q; } Vtx
 typedef struct {
     int shaded, textured, raw, semi, semi_mode;
     int tpx, tpy, depth, clut_x, clut_y;
+    int seam;   /* see GlrPrim */
 } Prim;
 
 static inline int64_t edge(const Vtx *a, const Vtx *b, int x, int y) {
@@ -426,7 +427,7 @@ static int is_logo_shadow(void) {
 
 static GlrPrim gl_prim(int textured, int raw, int shaded, int semi, int semi_mode, int tpx, int tpy, int depth, int clut_x, int clut_y) {
     GlrPrim q = {textured != 0, raw != 0, shaded != 0, semi != 0, semi_mode, tpx, tpy, depth, clut_x, clut_y,
-                 g.tw_mask_x, g.tw_mask_y, g.tw_off_x, g.tw_off_y};
+                 g.tw_mask_x, g.tw_mask_y, g.tw_off_x, g.tw_off_y, 0};
     return q;
 }
 
@@ -450,6 +451,7 @@ static void gl_triangle(const Vtx *a, const Vtx *b, const Vtx *c, const Prim *p)
         o[i].dx = vs[i]->dx; o[i].dy = vs[i]->dy; o[i].q = vs[i]->q;
     }
     GlrPrim q = gl_prim(p->textured, p->raw, p->shaded, p->semi, p->semi_mode, p->tpx, p->tpy, p->depth, p->clut_x, p->clut_y);
+    q.seam = p->seam;
     glr_triangle(&o[0], &o[1], &o[2], &q);
 }
 
@@ -466,14 +468,40 @@ static void hud_narrow(Vtx *v, int anchor) {
     v->hx = (int)floorf(v->fx + 0.5f);
 }
 
+/* Thin borders (w hi-res pixels) along a polygon's outer edges, in the edge's own colours
+ * and texels: where a neighbour's corner lies on this edge, rounding leaves a crack of a
+ * pixel or so, and the border covers it. Straight up/down or sideways, whichever is
+ * nearer to the edge's normal, so the border is made of whole pixels. */
+static void seam_borders(const Vtx *v, int quad, int w, const Prim *p) {
+    static const int tri[3] = {0, 1, 2}, qd[4] = {0, 1, 3, 2};
+    const int *ring = quad ? qd : tri, n = quad ? 4 : 3;
+    int cx = 0, cy = 0;
+    for (int k = 0; k < n; k++) { cx += v[k].hx; cy += v[k].hy; }
+    for (int k = 0; k < n; k++) {
+        Vtx e[4] = {v[ring[k]], v[ring[(k + 1) % n]]};
+        int dx = e[1].hx - e[0].hx, dy = e[1].hy - e[0].hy;
+        if (!dx && !dy) continue;
+        /* outward: away from the middle */
+        int64_t side = (int64_t)dx * (cy - (int64_t)n * e[0].hy) - (int64_t)dy * (cx - (int64_t)n * e[0].hx);
+        if (!side) continue;
+        int ox = 0, oy = 0;
+        if (abs(dx) >= abs(dy)) oy = (side > 0) == (dx > 0) ? -w : w;
+        else ox = (side > 0) == (dy > 0) ? w : -w;
+        e[2] = e[0]; e[3] = e[1];
+        for (int i = 2; i < 4; i++) { e[i].hx += ox; e[i].hy += oy; e[i].fx += (float)ox; e[i].fy += (float)oy; }
+        if (use_gl) { gl_triangle(&e[0], &e[1], &e[2], p); gl_triangle(&e[1], &e[3], &e[2], p); }
+        else { hi_triangle(e[0], e[1], e[2], p); hi_triangle(e[1], e[3], e[2], p); }
+    }
+}
+
 static void polygon(void) {
     uint32_t op = cmd[0] >> 24;
     if (g_hide_logo_shadow && is_logo_shadow()) return;
     int quad = op & 8, shaded = op & 0x10, textured = op & 4;
     int n = quad ? 4 : 3;
-    Prim p = {shaded, textured, op & 1, op & 2, g.semi, 0, 0, 0, 0, 0};
+    Prim p = {shaded, textured, op & 1, op & 2, g.semi, 0, 0, 0, 0, 0, 0};
     Vtx v[4];
-    int exact[4] = {0}, big = 0;
+    int exact[4] = {0}, big = 0, fits = 0;
     if (hv || use_gl) {   /* large on screen: terrain, walls (see interp_position) */
         int x0 = 1 << 20, x1 = -x0, y0 = x0, y1 = -x0;
         for (int k = 0; k < n; k++) {
@@ -482,6 +510,7 @@ static void polygon(void) {
             if (t.y < y0) y0 = t.y; if (t.y > y1) y1 = t.y;
         }
         big = x1 - x0 >= 24 || y1 - y0 >= 24;
+        fits = x1 - x0 < 1024 && y1 - y0 < 512;   /* not skipped by the GPU */
     }
     int32_t pos[4][2];   /* exact positions (16.16, before the drawing offset) */
     int i = 0;
@@ -563,6 +592,18 @@ static void polygon(void) {
     triangle(v[0], v[1], v[2], &p);
     if (quad) triangle(v[1], v[2], v[3], &p);
     in_tri = 0;
+    /* borders: terrain and walls, solid or see-through (averaging, like water) */
+    static int seam = -1;   /* AC_SEAM=0: none, to compare */
+    if (seam < 0) { const char *e = getenv("AC_SEAM"); seam = e ? atoi(e) : 1; }
+    int border = (hv || use_gl) && seam && g_subpixel && big && fits && !tint && !hud_anchor(&anchor);
+    for (int k = 0; k < n; k++) border = border && exact[k];
+    if (border && (!p.semi || (use_gl && p.semi_mode == 0))) {
+        p.seam = p.semi ? GLR_BORDER : 0;
+        /* The game's own misfits are up to a native pixel wide. Solid: as little as closes
+         * nearly all, since it also widens outlines; see-through ones only fill gaps. */
+        seam_borders(v, quad, p.semi ? (S * 5 + 7) / 8 : (S + 2) / 4 > 1 ? (S + 2) / 4 : 1, &p);
+        p.seam = p.semi ? GLR_BODY : 0;
+    }
     if (hv) {
         hi_triangle(v[0], v[1], v[2], &p);
         if (quad) hi_triangle(v[1], v[2], v[3], &p);

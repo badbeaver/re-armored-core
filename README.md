@@ -120,8 +120,9 @@ Graphics (`[graphics]` in the ini):
 - `subpixel` (default on, above 1x): the exact position of each vertex the GTE computes is
   carried along with it through the game's code to the renderer. Polygons and the game's
   back-face test use it, so geometry wobbles less, tiny distant triangles aren't culled by
-  rounding, and pieces of terrain that should touch are drawn touching. (`AC_GAPS=1` in
-  the environment shows the gaps that are left in magenta.)
+  rounding, and pieces of terrain that should touch are drawn touching, with a hair of overlap.
+  (For debugging, `AC_GAPS=1` in the environment shows gaps in magenta and `AC_SEAM=0`
+  turns the overlap off.)
 - `perspective` (default on, above 1x, needs `subpixel`): textures are drawn with correct
   perspective. The PS1 stretches them flat over each triangle, which bends straight lines on
   floors and walls, most on the large far-away pieces. `--perspective 0|1` overrides it.

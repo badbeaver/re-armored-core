@@ -39,6 +39,10 @@ extern uint16_t vram[512][1024];
     X(void, Disable, (GLenum)) \
     X(void, Scissor, (GLint, GLint, GLsizei, GLsizei)) \
     X(void, BlendFunc, (GLenum, GLenum)) \
+    X(void, StencilFunc, (GLenum, GLint, GLuint)) \
+    X(void, StencilOp, (GLenum, GLenum, GLenum)) \
+    X(void, StencilMask, (GLuint)) \
+    X(void, ClearStencil, (GLint)) \
     X(void, BlendEquation, (GLenum)) \
     X(void, BlendColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
     X(void, GenTextures, (GLsizei, GLuint *)) \
@@ -113,6 +117,7 @@ static GLuint hi_tex, hi_fbo;   /* hi-res VRAM, RGBA8 1024S x 512S (drawn into w
 static int samples;             /* MSAA samples of the drawing target (1: none) */
 static GLuint ms_rb, ms_fbo;    /* with MSAA: the multisampled target drawn into */
 static int need_resolve;
+static GLuint hi_st, itp_st;    /* their stencil buffers: see set_stencil */
 static GLuint tmp_tex, tmp_fbo, tmp_rb; /* scratch for overlapping copies */
 static int tmp_w, tmp_h;
 static GLuint shot_tex, shot_fbo; /* picture for read-back (tests, screenshots) */
@@ -296,6 +301,22 @@ static void make_ms_target(GLuint *rb, GLuint *fbo, int w, int h, int n) {
     if (GL(CheckFramebufferStatus)(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "[gl] %dx MSAA target %dx%d incomplete\n", n, w, h);
 }
 
+/* A stencil buffer for a target (the bound framebuffer). */
+static void add_stencil(GLuint *rb, int w, int h, int n) {
+    static const GLenum kinds[2][2] = {{GL_STENCIL_INDEX8, GL_STENCIL_ATTACHMENT}, {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL_ATTACHMENT}};
+    for (int k = 0; k < 2; k++) {
+        if (*rb) GL(DeleteRenderbuffers)(1, rb);
+        GL(GenRenderbuffers)(1, rb);
+        GL(BindRenderbuffer)(GL_RENDERBUFFER, *rb);
+        GL(RenderbufferStorageMultisample)(GL_RENDERBUFFER, n > 1 ? n : 0, kinds[k][0], w, h);
+        GL(FramebufferRenderbuffer)(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
+        GL(FramebufferRenderbuffer)(GL_FRAMEBUFFER, kinds[k][1], GL_RENDERBUFFER, *rb);
+        if (GL(CheckFramebufferStatus)(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) return;
+    }
+    fprintf(stderr, "[gl] no stencil buffer\n");   /* tests then always pass */
+    GL(FramebufferRenderbuffer)(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
+}
+
 int glr_init(SDL_Window *win) {
     if (ready) return 1;
     ctx = SDL_GL_CreateContext(win);
@@ -393,7 +414,7 @@ static void upload_dirty(void) {
 
 /* blend: 0 none, 1-4 PS1 semi-transparency mode 0-3; split: textured semi-
  * transparent (drawn as opaque texels, then blended texels) */
-typedef struct { int blend, split, x0, y0, x1, y1; } State;
+typedef struct { int blend, split, x0, y0, x1, y1, seam; } State;
 static State cur, want;
 static GV *verts;
 static float *deltas;           /* per vertex: dx, dy (frame interpolation) */
@@ -448,6 +469,26 @@ static void set_blend(int mode) {
     }
 }
 
+/* Stencil: GLR_BORDER / GLR_BODY where the last large semi-transparent polygon on a pixel
+ * was a border or a polygon itself, and DRAWN wherever anything was drawn (only used when
+ * a picture is drawn again for frame interpolation). */
+#define DRAWN 0x80
+static void set_stencil(int seam, int drawn) {
+    if (!seam && !drawn) { GL(Disable)(GL_STENCIL_TEST); return; }
+    GL(Enable)(GL_STENCIL_TEST);
+    GL(StencilOp)(GL_KEEP, GL_KEEP, GL_REPLACE);
+    GL(StencilMask)(seam ? DRAWN | 3 : DRAWN);
+    if (seam == GLR_BORDER) GL(StencilFunc)(GL_GREATER, DRAWN | GLR_BORDER, 3);      /* 1 > s: nothing yet */
+    else if (seam == GLR_BODY) GL(StencilFunc)(GL_EQUAL, DRAWN | GLR_BODY, GLR_BORDER); /* not a border */
+    else GL(StencilFunc)(GL_ALWAYS, DRAWN, 0xFF);
+}
+static void clear_target(uint16_t c, int stencil) {
+    GL(ClearColor)((float)((c & 31) << 3) / 255.0f, (float)(((c >> 5) & 31) << 3) / 255.0f, (float)(((c >> 10) & 31) << 3) / 255.0f, 1);
+    GL(StencilMask)(0xFF);
+    GL(ClearStencil)(stencil);
+    GL(Clear)(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+}
+
 static void bind_hi(void) {
     need_resolve = 1;
     GL(BindFramebuffer)(GL_FRAMEBUFFER, draw_fbo());
@@ -464,6 +505,7 @@ void glr_flush(void) {
     GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)n_verts * sizeof(GV), verts, GL_STREAM_DRAW);
     GL(Enable)(GL_SCISSOR_TEST);
     GL(Scissor)(cur.x0 * S, cur.y0 * S, (cur.x1 - cur.x0 + 1) * S, (cur.y1 - cur.y0 + 1) * S);
+    set_stencil(cur.seam, 0);
     if (cur.split) {
         GL(Uniform1i)(u_draw_pass, 1);
         set_blend(0);
@@ -478,6 +520,7 @@ void glr_flush(void) {
     }
     GL(Disable)(GL_SCISSOR_TEST);
     set_blend(0);
+    set_stencil(0, 0);
     rec_batch();
     n_verts = 0;
 }
@@ -518,6 +561,7 @@ static void sync_texture(const GlrPrim *p, int umin, int vmin, int umax, int vma
 static void set_state(int semi, int semi_mode, int textured, int split_ok) {
     want.blend = semi ? semi_mode + 1 : 0;
     want.split = semi && textured && split_ok;
+    want.seam = 0;
     want.x0 = g_draw_area[0]; want.y0 = g_draw_area[1]; want.x1 = g_draw_area[2]; want.y1 = g_draw_area[3];
 }
 
@@ -542,6 +586,7 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
         }
     }
     set_state(p->semi, p->semi_mode, p->textured, 1);
+    want.seam = p->seam;
     GV *o = reserve(3);
     const GlrVtx *vs[3] = {a, b, c};
     for (int i = 0; i < 3; i++) {
@@ -602,10 +647,9 @@ void glr_fill(int x, int y, int w, int h, uint16_t c) {
     rec_fill(x, y, w, h, c);
     bind_hi();
     GL(Enable)(GL_SCISSOR_TEST);
-    GL(ClearColor)((float)((c & 31) << 3) / 255.0f, (float)(((c >> 5) & 31) << 3) / 255.0f, (float)(((c >> 10) & 31) << 3) / 255.0f, 1);
     int x1 = x + w > 1024 ? 1024 : x + w, y1 = y + h > 512 ? 512 : y + h;
     GL(Scissor)(x * S, y * S, (x1 - x) * S, (y1 - y) * S);
-    GL(Clear)(GL_COLOR_BUFFER_BIT);
+    clear_target(c, 0);
     GL(Disable)(GL_SCISSOR_TEST);
 }
 
@@ -614,7 +658,7 @@ void glr_upload(int x, int y, int w, int h) {
     if (!S) return;
     glr_flush();
     upload_dirty();
-    want.blend = 0; want.split = 0; want.x0 = 0; want.y0 = 0; want.x1 = 1023; want.y1 = 511;
+    want.blend = 0; want.split = 0; want.seam = 0; want.x0 = 0; want.y0 = 0; want.x1 = 1023; want.y1 = 511;
     int w1 = x + w > 1024 ? 1024 - x : w, h1 = y + h > 512 ? 512 - y : h;
     quad(x, y, w1, h1, (float)x, (float)y, (float)(x + w1), (float)(y + h1), 0, 0, 0, 0, 0, 0, F_DIRECT);
     glr_flush();
@@ -665,6 +709,8 @@ int glr_set_scale(int s, int n) {
     } else if (ms_rb) {
         GL(DeleteRenderbuffers)(1, &ms_rb); ms_rb = 0;
     }
+    GL(BindFramebuffer)(GL_FRAMEBUFFER, draw_fbo());
+    add_stencil(&hi_st, 1024 * S, 512 * S, samples);
     if (tmp_rb) { GL(DeleteRenderbuffers)(1, &tmp_rb); tmp_rb = 0; }
     if (tmp_fbo) { GL(DeleteFramebuffers)(1, &tmp_fbo); tmp_fbo = 0; }
     if (tmp_tex) { GL(DeleteTextures)(1, &tmp_tex); tmp_tex = 0; }
@@ -715,6 +761,7 @@ void glr_interp(float a) {
     if (itp_w != w || itp_h != h || itp_samples != samples) {
         make_target(&itp_tex, &itp_fbo, w, h, GL_LINEAR);
         if (samples > 1) make_ms_target(&itp_rb, &itp_ms_fbo, w, h, samples);
+        add_stencil(&itp_st, w, h, samples);
         itp_w = w; itp_h = h; itp_samples = samples;
     }
     int ox = frame.x * S, oy = frame.y * S;
@@ -739,30 +786,21 @@ void glr_interp(float a) {
         }
     }
     GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)r->n_v * sizeof(GV), tmp, GL_STREAM_DRAW);
+    GL(Disable)(GL_SCISSOR_TEST);
+    clear_target(0, 0);
+    GL(Enable)(GL_SCISSOR_TEST);
     for (int k = 0; k < r->n_ops; k++) {
         const RecOp *o = &r->ops[k];
         GL(Scissor)(o->st.x0 * S - ox, o->st.y0 * S - oy, (o->st.x1 - o->st.x0 + 1) * S, (o->st.y1 - o->st.y0 + 1) * S);
         if (o->fill && o->st.x0 <= frame.x && o->st.y0 <= frame.y && o->st.x1 >= frame.x + frame.w - 1 && o->st.y1 >= frame.y + frame.h - 1) {
-            /* the picture's clear: start from the picture itself instead, so any
-             * gap left between moved polygons shows it rather than black */
-            GL(Disable)(GL_SCISSOR_TEST);
-            set_blend(0);
-            GL(Viewport)(0, 0, w, h);
-            float W = (float)(1024 * S), H = (float)(512 * S);
-            show(hi_tex, ox / W, oy / H, (ox + w) / W, (oy + h) / H, -1, -1, 1, 1, 0);
-            GL(Viewport)(-ox, -oy, 1024 * S, 512 * S);
-            GL(UseProgram)(draw_prog);
-            GL(BindVertexArray)(vao);
-            GL(BindBuffer)(GL_ARRAY_BUFFER, vbo);
-            GL(Enable)(GL_SCISSOR_TEST);
+            clear_target(o->color, 0);   /* the picture's clear */
             continue;
         }
         if (o->fill) {
-            uint16_t c = o->color;
-            GL(ClearColor)((float)((c & 31) << 3) / 255.0f, (float)(((c >> 5) & 31) << 3) / 255.0f, (float)(((c >> 10) & 31) << 3) / 255.0f, 1);
-            GL(Clear)(GL_COLOR_BUFFER_BIT);
+            clear_target(o->color, DRAWN);
             continue;
         }
+        set_stencil(o->st.seam, 1);
         if (o->st.split) {
             GL(Uniform1i)(u_draw_pass, 1);
             set_blend(0);
@@ -774,6 +812,16 @@ void glr_interp(float a) {
     }
     GL(Disable)(GL_SCISSOR_TEST);
     set_blend(0);
+    /* where nothing was drawn (a strip at the picture's edge, a gap between moved
+     * polygons) show the picture itself. Not as the starting point of the drawing:
+     * semi-transparent water would be blended onto itself and flicker. */
+    GL(Enable)(GL_STENCIL_TEST);
+    GL(StencilOp)(GL_KEEP, GL_KEEP, GL_KEEP);
+    GL(StencilFunc)(GL_EQUAL, 0, DRAWN);
+    GL(Viewport)(0, 0, w, h);
+    float W = (float)(1024 * S), H = (float)(512 * S);
+    show(hi_tex, ox / W, oy / H, (ox + w) / W, (oy + h) / H, -1, -1, 1, 1, 0);
+    GL(Disable)(GL_STENCIL_TEST);
     if (samples > 1) {
         GL(BindFramebuffer)(GL_READ_FRAMEBUFFER, itp_ms_fbo);
         GL(BindFramebuffer)(GL_DRAW_FRAMEBUFFER, itp_fbo);
