@@ -85,6 +85,7 @@ static RecompFunc lookup(uint32_t addr) {
 static void fatal(void) {
     fflush(stdout);
     fflush(stderr);
+    host_error("The game ran into a problem and has to close.\nWhat happened is in acrecomp.log.");
     exit(3);
 }
 
@@ -147,20 +148,29 @@ void runtime_init(void) {
     sched_set(EV_VBLANK, CYCLES_PER_FRAME);
 }
 
-/* Load a PS-X EXE into RAM and run it. */
+/* Load a PS-X EXE into RAM and run it. Without exe_path it is read from the disc. */
 int runtime_boot(const char *exe_path, const char *cue_path) {
+    static uint8_t image[0x200000];
+    size_t size;
     if (cue_path && !cdrom_open(cue_path)) fprintf(stderr, "[cdrom] cannot open %s\n", cue_path);
-    FILE *f = fopen(exe_path, "rb");
-    if (!f) { fprintf(stderr, "cannot open %s\n", exe_path); return 1; }
-    uint8_t hdr[0x800];
-    if (fread(hdr, 1, sizeof hdr, f) != sizeof hdr || memcmp(hdr, "PS-X EXE", 8) != 0) {
-        fprintf(stderr, "%s is not a PS-X EXE\n", exe_path); fclose(f); return 1;
+    if (exe_path) {
+        FILE *f = fopen(exe_path, "rb");
+        if (!f) { fprintf(stderr, "cannot open %s\n", exe_path); return 1; }
+        size = fread(image, 1, sizeof image, f);
+        fclose(f);
+    } else {
+        exe_path = GAME_EXE;
+        size = cdrom_load_file(GAME_EXE, image, sizeof image);
+    }
+    const uint8_t *hdr = image;
+    if (size < 0x800 || memcmp(hdr, "PS-X EXE", 8) != 0) {
+        fprintf(stderr, "%s is not a PS-X EXE\n", exe_path); return 1;
     }
     uint32_t pc, gp, taddr, tsize, sp;
     memcpy(&pc, hdr + 0x10, 4); memcpy(&gp, hdr + 0x14, 4);
     memcpy(&taddr, hdr + 0x18, 4); memcpy(&tsize, hdr + 0x1C, 4); memcpy(&sp, hdr + 0x30, 4);
-    size_t got = fread(mem_ptr(taddr), 1, tsize, f);
-    fclose(f);
+    size_t got = size - 0x800 < tsize ? size - 0x800 : tsize;
+    memcpy(mem_ptr(taddr), image + 0x800, got);
     fprintf(stderr, "[boot] loaded %zu bytes at %08X, entry %08X\n", got, taddr, pc);
     cpu.r[28] = gp;
     cpu.r[29] = sp ? sp : 0x801FFFF0u;

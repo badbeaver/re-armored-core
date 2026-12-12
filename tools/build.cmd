@@ -15,3 +15,8 @@ if /i "%CONFIG%"=="watch" set PRESET=clang-cl-watch
 if /i "%CONFIG%"=="dev" set PRESET=clang-cl-dev
 cmake --preset %PRESET% || exit /b 1
 cmake --build --preset %CONFIG% || exit /b 1
+rem The release build also puts the player's program next to game\ and saves\.
+if /i not "%CONFIG%"=="release" exit /b 0
+copy /y "build\clang-cl\Release\Armored Core.exe" . >nul || exit /b 1
+copy /y "build\clang-cl\Release\SDL3.dll" . >nul || exit /b 1
+echo Built "Armored Core.exe"

@@ -42,6 +42,12 @@ target_compile_definitions(runtime PRIVATE _CRT_SECURE_NO_WARNINGS)
 add_executable(acrecomp src/main.c)
 target_link_libraries(acrecomp PRIVATE runtime SDL3::SDL3)
 
+# The one to play with: no console window, finds the disc by itself.
+add_executable(player WIN32 src/main.c)
+set_target_properties(player PROPERTIES OUTPUT_NAME "Armored Core")
+target_compile_definitions(player PRIVATE ACRECOMP_PLAYER)
+target_link_libraries(player PRIVATE runtime SDL3::SDL3)
+
 # Copy SDL3.dll next to the executable.
 add_custom_command(TARGET acrecomp POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:acrecomp> $<TARGET_FILE_DIR:acrecomp>

@@ -30,3 +30,7 @@ __pycache__/
 # memory card images written by the runtime
 saves/
 acrecomp.ini
+acrecomp.log
+
+# put next to the player's program by tools/build.cmd release
+/SDL3.dll

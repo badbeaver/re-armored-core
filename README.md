@@ -41,7 +41,13 @@ tools\build.cmd debug
 .\build\clang-cl\Debug\acrecomp.exe --boot build\disc\SCES_008.42 --cue "game\Armored Core (Europe).cue"
 ```
 
-Use `tools\build.cmd release` and `build\clang-cl\Release\acrecomp.exe` for full speed.
+To play, run `tools\build.cmd release` and double-click `Armored Core.exe` in this folder. It
+finds the disc in `game/` by itself, and keeps `saves/`, `acrecomp.ini` and a log of the last
+run (`acrecomp.log`) next to it. To move the game elsewhere, take `Armored Core.exe`, `SDL3.dll`,
+`game/`, `saves/` and `acrecomp.ini` along (another PC also needs the Visual C++ 2015-2022 x64
+runtime).
+
+`build\clang-cl\Release\acrecomp.exe` is the same program with a console, for the options below.
 `tools\build.cmd dev` makes the same build in `build\clang-cl-dev`, so it works while the game runs.
 
 Options: `--headless` (no window), `--frames N` (stop after N frames), `--dump FILE.bmp`

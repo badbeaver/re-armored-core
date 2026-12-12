@@ -95,6 +95,7 @@ int cdrom_open(const char *cue_path) {
     char bin[1024];
     FILE *cue = fopen(cue_path, "rb");
     if (!cue) return 0;
+    if (disc) { fclose(disc); disc = NULL; }
     char text[4096]; size_t n = fread(text, 1, sizeof text - 1, cue); fclose(cue); text[n] = 0;
     /* directory of the cue */
     char dir[1024]; strncpy(dir, cue_path, sizeof dir - 1); dir[sizeof dir - 1] = 0;
@@ -127,6 +128,33 @@ static void read_sector(uint32_t lba) {
         if (fread(sector, 1, SECTOR_RAW, disc) != SECTOR_RAW) memset(sector, 0, sizeof sector);
     }
     memcpy(last_header, sector + 12, 8);
+}
+
+/* Read a file in the root folder of the disc (ISO 9660) into buf; returns its size, 0 if
+ * it is not there or larger than max. Used to load the game's program at start-up. */
+uint32_t cdrom_load_file(const char *name, uint8_t *buf, uint32_t max) {
+    size_t len = strlen(name);
+    uint32_t dir, size;
+    read_sector(16);                                   /* primary volume descriptor */
+    const uint8_t *d = sector + 24;
+    if (memcmp(d + 1, "CD001", 5) != 0) return 0;
+    memcpy(&dir, d + 156 + 2, 4); memcpy(&size, d + 156 + 10, 4);
+    for (uint32_t s = 0; s < (size + 2047) / 2048 && s < 64; s++) {
+        read_sector(dir + s);
+        for (int p = 0; p + 33 < 2048 && d[p]; p += d[p]) {
+            uint32_t lba, bytes;
+            if (d[p + 32] < len || p + 33 + len > 2048 || memcmp(d + p + 33, name, len) != 0) continue;
+            if (d[p + 32] > len && d[p + 33 + len] != ';') continue;
+            memcpy(&lba, d + p + 2, 4); memcpy(&bytes, d + p + 10, 4);
+            if (bytes > max) return 0;
+            for (uint32_t o = 0; o < bytes; o += 2048) {
+                read_sector(lba + o / 2048);
+                memcpy(buf + o, d, bytes - o < 2048 ? bytes - o : 2048);
+            }
+            return bytes;
+        }
+    }
+    return 0;
 }
 
 static uint64_t read_period(void) { return (mode & 0x80) ? SYSCLK / 150 : SYSCLK / 75; }

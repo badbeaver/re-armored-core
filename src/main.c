@@ -1,7 +1,12 @@
 /* acrecomp entry point.
  *
+ *   acrecomp                               play: finds the disc in game/ by itself
  *   acrecomp --smoke                       init SDL and the runtime, then exit
- *   acrecomp --boot EXE --cue CUE [opts]   run the recompiled game
+ *   acrecomp --boot EXE --cue CUE [opts]   run the recompiled game with these files
+ *
+ * "Armored Core.exe" is the same program without a console window (ACRECOMP_PLAYER);
+ * it writes its messages to acrecomp.log.
+ *
  *     --headless       no window
  *     --frames N       exit after N video frames
  *     --dump FILE.bmp  save the last frame when exiting
@@ -30,7 +35,18 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
 
+#define GAME_EXE "SCES_008.42"            /* the program on the European disc */
+static unsigned char probe[0x200000];
+
+int cdrom_open(const char *cue_path);
+unsigned cdrom_load_file(const char *name, unsigned char *buf, unsigned max);
+void host_error(const char *text);
 void runtime_init(void);
 int runtime_function_count(void);
 int runtime_boot(const char *exe_path, const char *cue_path);
@@ -53,6 +69,45 @@ void input_set_graphics(const char *kv);
 int host_add_press(const char *spec);
 int host_add_ramdump(const char *spec);
 int host_add_aim(const char *spec);
+
+/* Make dir (UTF-8) the working folder, so saves/ and acrecomp.ini are found there. */
+static int enter_folder(const char *dir) {
+#ifdef _WIN32
+    wchar_t *w = (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", dir, SDL_strlen(dir) + 1);
+    int ok = w && _wchdir(w) == 0;
+    SDL_free(w);
+    return ok;
+#else
+    return chdir(dir) == 0;
+#endif
+}
+
+/* Started without files (double-click): look for game/ next to the program or in a folder
+ * above it and take the first disc image with the game on it. The folder with game/ in it
+ * becomes the working folder. Returns 1 if found, 0 without a game/ disc, -1 wrong disc. */
+static int find_game(char *cue, size_t size) {
+    char dir[1024];
+    int rc = 0;
+    SDL_strlcpy(dir, SDL_GetBasePath() ? SDL_GetBasePath() : "./", sizeof dir);
+    for (char *end = dir + strlen(dir); end > dir; ) {
+        char path[1100];
+        int n = 0;
+        snprintf(path, sizeof path, "%sgame", dir);
+        char **names = SDL_GlobDirectory(path, "*.cue", SDL_GLOB_CASEINSENSITIVE, &n);
+        if (n > 0 && enter_folder(dir)) {
+            for (int i = 0; i < n && rc != 1; i++) {
+                snprintf(cue, size, "game/%s", names[i]);
+                rc = cdrom_open(cue) && cdrom_load_file(GAME_EXE, probe, sizeof probe) ? 1 : -1;
+            }
+        }
+        SDL_free(names);
+        if (rc) break;
+        /* the folder above */
+        do *end-- = 0; while (end > dir && end[-1] != '/' && end[-1] != '\\');
+        if (end > dir) *end = 0;
+    }
+    return rc;
+}
 
 int main(int argc, char **argv) {
     const char *exe = NULL, *cue = NULL, *saves_dir = "saves", *config = "acrecomp.ini";
@@ -112,7 +167,24 @@ int main(int argc, char **argv) {
     SDL_free(pads);
 
     int rc = 0;
-    if (exe) {
+    char found[1100];
+    if (!exe && !cue && !smoke) {
+        int got = find_game(found, sizeof found);
+#if defined(_WIN32) && defined(ACRECOMP_PLAYER)
+        /* no console: keep the messages of this run in a file */
+        if (freopen("acrecomp.log", "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
+#endif
+        if (got != 1) {
+            host_error(got ? "The disc image in the \"game\" folder could not be read, or it is not the European "
+                             "version of Armored Core (SCES-00842)."
+                           : "No disc image found. Put the .cue and .bin files of your European Armored Core disc "
+                             "in a folder named \"game\" next to this program.");
+            SDL_Quit();
+            return 1;
+        }
+        cue = found;
+    }
+    if (exe || cue) {
         memcard_init(saves_dir);
         if (!g_headless) input_init(config);
         else g_render_scale = 1;           /* tests compare pictures at the original size */
@@ -138,7 +210,6 @@ int main(int argc, char **argv) {
         diag_start_watchdog();
         rc = runtime_boot(exe, cue);
     }
-    else if (!smoke) SDL_Log("nothing to do: pass --boot EXE --cue CUE (see README)");
     host_audio_close();
     SDL_Quit();
     return rc;

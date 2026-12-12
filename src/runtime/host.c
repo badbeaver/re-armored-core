@@ -132,6 +132,12 @@ int host_add_press(const char *spec) {
     return 0;
 }
 
+/* Tell the player why the program stops (tests only get the text). */
+void host_error(const char *text) {
+    fprintf(stderr, "%s\n", text);
+    if (!g_headless) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Armored Core", text, win);
+}
+
 /* The window and its OpenGL 3.3 context; called once at start-up (before the
  * resolution is set: the graphics card's hi-res copy lives in this context).
  * Headless runs that use the graphics card get a hidden window. */

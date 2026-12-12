@@ -84,6 +84,8 @@ int gpu_field(void);
 
 /* CD-ROM drive. */
 int cdrom_open(const char *cue_path);
+#define GAME_EXE "SCES_008.42"            /* the program on the European disc */
+uint32_t cdrom_load_file(const char *name, uint8_t *buf, uint32_t max);
 uint32_t cdrom_read(uint32_t addr);
 void cdrom_write(uint32_t addr, uint32_t v);
 void cdrom_event(void);
@@ -136,6 +138,7 @@ extern int g_skip_intros;      /* boot straight to the title screen (after the l
 extern int g_antialias;        /* MSAA samples for the graphics card's picture (0: off) */
 extern int g_gl_frame;         /* set by gpu_vblank: this frame is in the graphics card's copy */
 void host_video_init(void);    /* open the window (hidden when headless) and OpenGL */
+void host_error(const char *text);  /* tell the player why the program stops */
 extern int g_full_detail;     /* detailed models at any distance */
 extern int g_subpixel;
 extern int g_perspective;       /* option: textures with correct perspective (needs the exact positions) */
