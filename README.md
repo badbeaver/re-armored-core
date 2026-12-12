@@ -122,12 +122,13 @@ Graphics (`[graphics]` in the ini):
   is shrunk by averaging the pixels each window pixel covers, which also smooths edges
   and fine textures; `nearest` keeps hard pixels.
 - `filter`: `linear` (smooth) or `nearest` scaling to the window.
-- `widescreen`: 16:9 hack, active while a mission is running (pause screen included).
+- `widescreen`: 16:9 in missions (pause screen included), the garage and the menus.
   The 3D is projected narrower and the picture shown 16:9, so more of the scene is
   visible. Above 1x the HUD and the radio messages keep their proportions, each part
   staying by its own side of the screen; at 1x they stay stretched (their 4-pixel
-  letters can't be narrowed). Menus and the garage stay 4:3 (their boxes are drawn
-  with the same projection and would not line up with their text).
+  letters can't be narrowed). In the garage and menus the background
+  goes on to the sides and everything else keeps its size and place (needs the `gpu`
+  renderer above 1x, else they stay 4:3). Title, loading and mission report stay 4:3.
 - `full_detail` (default on): the original swaps objects that are far from the camera
   (enemy ACs, for one) for cut-down models with fewer parts; this keeps the detailed
   models at any distance. It also keeps pieces of scenery whose size the game has wrong

@@ -478,5 +478,22 @@ splat calls functions (harmless, never called).
   in a packet's link means the end of the list.
 - 0 of 261 pictures black afterwards. Where the old size was enough nothing changes: training
   arena, every 100th picture of a whole run identical. Engines 207 and 208: not played.
-- `tools/save_test.sh` with no options loses its fight with full detail (it did before this
-  too); with `--scale 4 --renderer gpu --antialias 4` it still gives the usual card.
+- `tools/save_test.sh` with no options loses its fight (it did before this too, since the
+  correction to the auto-aim test aid); with `--scale 4 --renderer gpu --antialias 4` it
+  still gives the usual card.
+
+## Garage and menus in 16:9 (glr.c, "menus in widescreen")
+
+- All of the garage's and main menu's screens start with the same background: 5 x 4 tiles of
+  64 x 64 (op 64h, uv/clut 3857C000h, page 448,0). `rect` (gpu.c) knows it by that, draws a
+  column more on each side, and `glr_wide_begin` marks that buffer's picture as wide until the
+  buffer is filled again. No other screen has these tiles, so title, load menu, movies,
+  loading and the mission report stay 4:3 by themselves.
+- A wide picture is narrowed to 3/4 around x = 160 in the hi-res copy only (as missions are)
+  and shown 16:9. Clip rectangles are narrowed too, except where they are the screen's edge:
+  sliding titles and the ring's icons come in from the new edge. Untextured polygons over the
+  whole width (fades) go on to the sides.
+- Not in the software renderer, nor at 1x (columns would be lost).
+- Checked at 2x to 8x, with MSAA and the CRT shader: all entries of the main menu, every garage
+  page, briefing, sortie, option and save screens, and the return from a mission. With
+  widescreen off 76 of 76 pictures are identical to before; the save test's card is the same.

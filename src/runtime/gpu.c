@@ -667,7 +667,10 @@ static void rect(void) {
     if (use_gl) {
         glr_dirty(v.x, v.y, v.x + w - 1, v.y + h - 1);
         GlrPrim q = gl_prim(textured, raw, 0, semi, g.semi, g.tp_x, g.tp_y, g.depth, clut_x, clut_y);
+        /* the menus' background, 5 x 4 tiles: in widescreen a column more on each side */
+        int menu = op == 0x64 && w == 64 && h == 64 && cmd[2] == 0x3857C000u && g.tp_x == 448 && g.tp_y == 0 && glr_wide_begin();
         glr_rect(v.x, v.y, w, h, u0, v0, v.r, v.g, v.b, semi, &q, g.rect_flip_x, g.rect_flip_y);
+        if (menu && (v.x == 0 || v.x == 256)) glr_rect(v.x ? 320 : -64, v.y, w, h, u0, v0, v.r, v.g, v.b, semi, &q, g.rect_flip_x, g.rect_flip_y);
         in_tri = 1;
     }
     for (int y = 0; y < h; y++) {

@@ -59,6 +59,12 @@ void glr_upload(int x, int y, int w, int h);
 void glr_copy(int sx, int sy, int dx, int dy, int w, int h);
 void glr_flush(void);
 
+/* Menus in widescreen: call before the first tile of the menus' background is drawn. The
+ * picture in that buffer then gets a 16:9 canvas (see glr.c); returns whether it has one. */
+extern int g_wide_menus;     /* allowed now */
+int glr_wide_begin(void);
+int glr_frame_wide(void);    /* the shown picture has one */
+
 /* Frame interpolation (interp.c): record what is drawn into the buffer whose top
  * row is y (-1: stop); a polygon vertex's dx, dy is where it was in the previous
  * frame, relative to now (hi-res pixels); with z > 0 it is fixed scenery at that depth

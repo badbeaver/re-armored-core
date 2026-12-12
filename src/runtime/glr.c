@@ -140,7 +140,7 @@ static int itp_w, itp_h, itp_samples, show_itp;
 /* What to show: the hi-res VRAM region (in native pixels: x, y, w, h) placed at
  * (ox, oy) in a picture of pw x ph native pixels; or, from the software path, a
  * finished RGBA picture. */
-static struct { int gl, x, y, w, h, ox, oy, pw, ph; } frame;
+static struct { int gl, x, y, w, h, ox, oy, pw, ph, wide; } frame;
 
 /* native VRAM blocks changed by the CPU since they were last uploaded */
 #define BLK 16
@@ -474,12 +474,48 @@ static void upload_dirty(void) {
 
 /* blend: 0 none, 1-4 PS1 semi-transparency mode 0-3; split: textured semi-
  * transparent (drawn as opaque texels, then blended texels) */
-typedef struct { int blend, split, x0, y0, x1, y1, seam, depth; } State;   /* depth: solid polygons of machines */
+typedef struct { int blend, split, x0, y0, x1, y1, seam, depth, wide; } State;   /* depth: solid polygons of machines */
 static State cur, want;
 static GV *verts;
 static float *deltas;           /* per vertex: dx, dy, z (frame interpolation) */
 #define ND 3
 static int n_verts, cap_verts;
+
+/* ---- menus in widescreen ---------------------------------------------------------------- */
+
+/* The menus are 320 x 256 pictures, one above the other in VRAM. A wide one is drawn with
+ * everything narrowed to 3/4 around its middle and shown 16:9, as missions are: things keep
+ * their size, and 53 more columns appear on each side. The game fills a buffer first and then
+ * draws the background's tiles, so from the first tile on the whole picture is wide, until
+ * the next fill. Only this hi-res copy is narrowed; VRAM stays as the game draws it. */
+#define MENU_W 320
+#define MENU_SIDE 64            /* what spans the picture goes on this far past its edges */
+int g_wide_menus;
+static int wide[2];             /* per buffer (y 0 and 256) */
+
+static int wide_area(void) { return wide[g_draw_area[1] >= 256] && g_draw_area[2] < MENU_W; }
+static float narrow(float x) { float c = (float)(MENU_W / 2 * S); return floorf(c + (x - c) * 0.75f + 0.5f); }
+
+int glr_wide_begin(void) {
+    if (S && g_wide_menus && g_draw_area[0] == 0 && g_draw_area[2] == MENU_W - 1) wide[g_draw_area[1] >= 256] = 1;
+    return wide_area();
+}
+
+static void wide_end(int x, int y, int w, int h) {   /* the buffers are overwritten there */
+    if (x >= MENU_W || w < MENU_W / 2 || h < 100) return;
+    if (y < 256) wide[0] = 0;
+    if (y + h > 256) wide[1] = 0;
+}
+
+/* Scissor for a state, with the target's origin at ox, oy. */
+static void scissor(const State *st, int ox, int oy) {
+    int x0 = st->x0 * S, x1 = (st->x1 + 1) * S;
+    if (st->wide) {
+        if (st->x0 > 0) x0 = (int)narrow((float)x0);
+        if (st->x1 < MENU_W - 1) x1 = (int)narrow((float)x1);
+    }
+    GL(Scissor)(x0 - ox, st->y0 * S - oy, x1 - x0, (st->y1 - st->y0 + 1) * S);
+}
 
 /* ---- recording (frame interpolation) ----------------------------------------------- */
 
@@ -634,7 +670,7 @@ void glr_flush(void) {
     GL(BindBuffer)(GL_ARRAY_BUFFER, vbo);
     GL(BufferData)(GL_ARRAY_BUFFER, (GLsizeiptr)n_verts * sizeof(GV), verts, GL_STREAM_DRAW);
     GL(Enable)(GL_SCISSOR_TEST);
-    GL(Scissor)(cur.x0 * S, cur.y0 * S, (cur.x1 - cur.x0 + 1) * S, (cur.y1 - cur.y0 + 1) * S);
+    scissor(&cur, 0, 0);
     set_stencil(&cur, 0);
     draw_part(&cur, verts, 0, n_verts);
     GL(Disable)(GL_SCISSOR_TEST);
@@ -689,6 +725,7 @@ static void set_state(int semi, int semi_mode, int textured, int split_ok) {
     want.blend = semi ? semi_mode + 1 : 0;
     want.split = semi && textured && split_ok;
     want.seam = 0; want.depth = 0;
+    want.wide = wide_area();
     want.x0 = g_draw_area[0]; want.y0 = g_draw_area[1]; want.x1 = g_draw_area[2]; want.y1 = g_draw_area[3];
 }
 
@@ -722,13 +759,18 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
     want.depth = p->machine && !p->semi;
     GV *o = reserve(3);
     const GlrVtx *vs[3] = {a, b, c};
+    float right = (float)((MENU_W - 1) * S);
+    /* fades and the like: over the whole picture */
+    int spans = want.wide && !p->textured && (a->fx <= 0 || b->fx <= 0 || c->fx <= 0) && (a->fx >= right || b->fx >= right || c->fx >= right);
     for (int i = 0; i < 3; i++) {
         /* +0.5: the PS1 samples pixel x at x, GL at its centre x + 0.5. Not with
          * MSAA: its samples are spread over the pixel, so a shifted edge would
          * cover part of the row or column past it (seen as stray texels under
          * the loading screen's picture); there edges stay on pixel boundaries. */
         float sh = samples > 1 ? 0.0f : 0.5f;
-        o[i].x = vs[i]->fx + sh; o[i].y = vs[i]->fy + sh;
+        float x = vs[i]->fx;
+        if (spans) x = x <= 0 ? x - (float)(MENU_SIDE * S) : x >= right ? x + (float)(MENU_SIDE * S) : x;
+        o[i].x = (want.wide ? narrow(x) : x) + sh; o[i].y = vs[i]->fy + sh;
         float q = flags & F_PERSP ? vs[i]->q : 1.0f;
         o[i].u = (float)vs[i]->u * q; o[i].v = (float)vs[i]->v * q; o[i].q = q; o[i].lim = lim; o[i].iz = want.depth ? vs[i]->iz : 0;
         o[i].r = (uint8_t)vs[i]->r; o[i].g = (uint8_t)vs[i]->g; o[i].b = (uint8_t)vs[i]->b; o[i].a = 255;
@@ -744,6 +786,10 @@ static void quad(int x, int y, int w, int h, float u0, float v0, float u1, float
                  uint32_t tex, uint32_t clut, uint32_t win, uint32_t flags, uint32_t lim) {
     GV *o = reserve(6);
     float X0 = (float)(x * S), Y0 = (float)(y * S), X1 = (float)((x + w) * S), Y1 = (float)((y + h) * S);
+    if (want.wide) {
+        if (!(flags & F_TEXTURED) && x <= 0 && x + w >= MENU_W - 1) { X0 -= (float)(MENU_SIDE * S); X1 += (float)(MENU_SIDE * S); }
+        X0 = narrow(X0); X1 = narrow(X1);
+    }
     GV c[4] = {{X0, Y0, u0, v0}, {X1, Y0, u1, v0}, {X0, Y1, u0, v1}, {X1, Y1, u1, v1}};
     static const int idx[6] = {0, 1, 2, 1, 3, 2};
     for (int i = 0; i < 6; i++) {
@@ -778,6 +824,7 @@ void glr_fill(int x, int y, int w, int h, uint16_t c) {
     if (!S) return;
     glr_flush();
     rec_fill(x, y, w, h, c);
+    wide_end(x, y, w, h);
     bind_hi();
     GL(Enable)(GL_SCISSOR_TEST);
     int x1 = x + w > 1024 ? 1024 : x + w, y1 = y + h > 512 ? 512 : y + h;
@@ -790,8 +837,9 @@ void glr_fill(int x, int y, int w, int h, uint16_t c) {
 void glr_upload(int x, int y, int w, int h) {
     if (!S) return;
     glr_flush();
+    wide_end(x, y, w, h);
     upload_dirty();
-    want.blend = 0; want.split = 0; want.seam = 0; want.depth = 0; want.x0 = 0; want.y0 = 0; want.x1 = 1023; want.y1 = 511;
+    want.blend = 0; want.split = 0; want.seam = 0; want.depth = 0; want.wide = 0; want.x0 = 0; want.y0 = 0; want.x1 = 1023; want.y1 = 511;
     int w1 = x + w > 1024 ? 1024 - x : w, h1 = y + h > 512 ? 512 - y : h;
     quad(x, y, w1, h1, (float)x, (float)y, (float)(x + w1), (float)(y + h1), 0, 0, 0,
          (uint32_t)x | (uint32_t)(x + w1 - 1) << 16, (uint32_t)y | (uint32_t)(y + h1 - 1) << 16, 0, F_DIRECT | (g_smooth_menus ? F_SMOOTH | F_CUBIC : 0), 0);
@@ -1342,7 +1390,10 @@ static void show(GLuint tex, float u0, float v0, float u1, float v1, float x0, f
 void glr_frame_vram(int x, int y, int w, int h, int ox, int oy, int pw, int ph) {
     glr_flush();
     frame.gl = 1; frame.x = x; frame.y = y; frame.w = w; frame.h = h; frame.ox = ox; frame.oy = oy; frame.pw = pw; frame.ph = ph;
+    frame.wide = h > 0 && x < 16 && x + w > MENU_W - 16 && x + w <= MENU_W && (y < 256 ? wide[0] : wide[1]);
 }
+
+int glr_frame_wide(void) { return frame.gl && frame.wide; }
 
 void glr_frame_rgba(const uint32_t *rgba, int w, int h) {
     if (!cpu_tex || cpu_w != w || cpu_h != h) {

@@ -236,7 +236,7 @@ static void tab_graphics(void) {
     const char *filters[] = {"Smooth (linear)", "Sharp (nearest)"};
     if (ImGui::Combo("Scaling filter", &filter, filters, 2)) set_and_reload("graphics", "filter", filter ? "nearest" : "linear");
     checkbox("Widescreen (16:9 hack)", "graphics", "widescreen", false,
-             "In missions the 3D is drawn narrower and the picture is\nshown 16:9; menus and the garage stay 4:3. Above 1x the\nHUD keeps its proportions (at 1x it stays stretched).");
+             "Missions show more of the scene at the sides. Above 1x the\nHUD keeps its proportions (at 1x it is stretched). The garage\nand menus get a wider background (GPU renderer, above 1x).");
     checkbox("Detailed models at any distance", "graphics", "full_detail", true,
              "The original swaps distant objects (such as enemy ACs)\nfor cut-down models; this keeps the detailed ones.");
     checkbox("Sub-pixel precision", "graphics", "subpixel", true,

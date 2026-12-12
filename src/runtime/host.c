@@ -244,12 +244,13 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
     }
     last_w = w; last_h = h;
     spu_catch_up();
-    frame_ws = g_ws_now;
+    frame_ws = g_ws_now || (g_gl_frame && glr_frame_wide());   /* (menus) */
     aim_vblank();
     {   /* AC_WS_FROM=N (tests): widescreen only from frame N, to compare one game state both ways */
         static int ws_from = -2;
         if (ws_from == -2) { const char *e = getenv("AC_WS_FROM"); ws_from = e ? atoi(e) : 0; }
         g_ws_now = g_widescreen && frame_count >= ws_from && (aim_in_mission() || wshud_recent());
+        g_wide_menus = g_widescreen && frame_count >= ws_from && !g_ws_now;
     }
     for (int i = 0; i < n_aims; i++)
         if (frame_count >= aims[i].frame && frame_count < aims[i].frame + aims[i].n) aim_mouse(aims[i].dx, aims[i].dy);
