@@ -135,7 +135,7 @@ static inline uint16_t rgb15(int r, int gg, int b) {
 /* ---- triangle rasteriser ------------------------------------------------------- */
 
 /* hx, hy: position in hi-res pixels (x * S unless a sub-pixel one is known) */
-typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy, dx, dy; } Vtx;   /* dx, dy: interp.c */
+typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy, dx, dy, q; } Vtx;   /* dx, dy: interp.c; q: 1 / depth, 0: unknown */
 
 typedef struct {
     int shaded, textured, raw, semi, semi_mode;
@@ -202,6 +202,8 @@ typedef struct {
     int64_t d[3], bias[3];
     double dr, dg, db, du, dv;
     uint16_t flat;
+    int persp;                /* u, v are interpolated multiplied by q */
+    double pu[3], pv[3], dq;
 } HiJob;
 
 static void hi_rows(const HiJob *j, int first, int step);
@@ -325,6 +327,14 @@ static void hi_triangle(Vtx v0, Vtx v1, Vtx v2, const Prim *p) {
     double dr = PLANE(r), dg = PLANE(g), db = PLANE(b), du = PLANE(u), dv = PLANE(v);
 #undef PLANE
     HiJob j = {v0, v1, v2, *p, minx, maxx, miny, maxy, inv, {d0, d1, d2}, {bias0, bias1, bias2}, dr, dg, db, du, dv, flat};
+    if (p->textured && v0.q > 0 && v1.q > 0 && v2.q > 0) {
+        const Vtx *vs[3] = {&v0, &v1, &v2};
+        j.persp = 1;
+        for (int k = 0; k < 3; k++) { j.pu[k] = (double)vs[k]->u * vs[k]->q; j.pv[k] = (double)vs[k]->v * vs[k]->q; }
+        j.du = ((double)d0 * j.pu[0] + (double)d1 * j.pu[1] + (double)d2 * j.pu[2]) * inv;
+        j.dv = ((double)d0 * j.pv[0] + (double)d1 * j.pv[1] + (double)d2 * j.pv[2]) * inv;
+        j.dq = ((double)d0 * v0.q + (double)d1 * v1.q + (double)d2 * v2.q) * inv;
+    }
     int rows = maxy - miny + 1;
     if (n_workers && (int64_t)rows * (maxx - minx + 1) >= 4096 && rows >= 8) hi_parallel(&j);
     else hi_rows(&j, 0, 1);
@@ -355,12 +365,18 @@ static void hi_rows(const HiJob *j, int first, int step) {
         double r = f0 * v0.r + f1 * v1.r + f2 * v2.r + 1e-7, gg = f0 * v0.g + f1 * v1.g + f2 * v2.g + 1e-7;
         double b = f0 * v0.b + f1 * v1.b + f2 * v2.b + 1e-7;
         double u = f0 * v0.u + f1 * v1.u + f2 * v2.u + 1e-7, v = f0 * v0.v + f1 * v1.v + f2 * v2.v + 1e-7;
+        double q = 1;
+        if (j->persp) {
+            u = f0 * j->pu[0] + f1 * j->pu[1] + f2 * j->pu[2]; v = f0 * j->pv[0] + f1 * j->pv[1] + f2 * j->pv[2];
+            q = f0 * v0.q + f1 * v1.q + f2 * v2.q;
+        }
         uint16_t *row = hpix(0, y);
-        for (int x = (int)lo; x <= (int)hi; x++, r += dr, gg += dg, b += db, u += du, v += dv) {
+        for (int x = (int)lo; x <= (int)hi; x++, q += j->dq, r += dr, gg += dg, b += db, u += du, v += dv) {
             uint16_t c;
             int semi = p->semi;
             if (p->textured) {
-                uint16_t t = texel((int)u, (int)v, p->tpx, p->tpy, p->depth, p->clut_x, p->clut_y);
+                int tu = j->persp ? (int)(u / q + 1e-7) : (int)u, tv = j->persp ? (int)(v / q + 1e-7) : (int)v;
+                uint16_t t = texel(tu, tv, p->tpx, p->tpy, p->depth, p->clut_x, p->clut_y);
                 if (t == 0) continue;
                 semi = semi && (t & 0x8000);
                 c = p->raw ? t : p->shaded ? modulate(t, (int)r, (int)gg, (int)b) : modulate(t, v0.r, v0.g, v0.b);
@@ -431,7 +447,7 @@ static void gl_triangle(const Vtx *a, const Vtx *b, const Vtx *c, const Prim *p)
          * should meet can overlap by a sliver, which additive blending shows as a seam */
         o[i].fx = (float)vs[i]->hx; o[i].fy = (float)vs[i]->hy; o[i].u = vs[i]->u; o[i].v = vs[i]->v;
         o[i].r = vs[i]->r; o[i].g = vs[i]->g; o[i].b = vs[i]->b;
-        o[i].dx = vs[i]->dx; o[i].dy = vs[i]->dy;
+        o[i].dx = vs[i]->dx; o[i].dy = vs[i]->dy; o[i].q = vs[i]->q;
     }
     GlrPrim q = gl_prim(p->textured, p->raw, p->shaded, p->semi, p->semi_mode, p->tpx, p->tpy, p->depth, p->clut_x, p->clut_y);
     glr_triangle(&o[0], &o[1], &o[2], &q);
@@ -477,6 +493,7 @@ static void polygon(void) {
             int32_t px, py;   /* 16.16, before the drawing offset */
             if (interp_position(cmd[i], cmd_tag[i], big, &px, &py)) {
                 exact[k] = 1; pos[k][0] = px; pos[k][1] = py;
+                if (g_perspective) v[k].q = (float)interp_unit(cmd_tag[i]);
                 v[k].hx = (int)(((int64_t)px * S + 0x8000) >> 16) + g.off_x * S;
                 v[k].hy = (int)(((int64_t)py * S + 0x8000) >> 16) + g.off_y * S;
                 v[k].fx = (float)((double)px * S / 65536.0) + (float)(g.off_x * S);
@@ -496,6 +513,11 @@ static void polygon(void) {
         }
     }
     if (textured) { p.tpx = g.tp_x; p.tpy = g.tp_y; p.depth = g.depth; p.semi_mode = g.semi; }
+    /* Correct perspective when every corner's depth is known. The PS1 stretches textures
+     * flat over each triangle, so straight lines in them bend where triangles meet. */
+    float qmax = 0;
+    for (int k = 0; k < n; k++) { if (v[k].q <= 0) { qmax = 0; break; } if (v[k].q > qmax) qmax = v[k].q; }
+    for (int k = 0; k < n; k++) v[k].q = qmax > 0 ? v[k].q / qmax : 0;
     int anchor, tint = 0;
     if (hud_anchor(&anchor))
         for (int k = 0; k < n; k++) hud_narrow(&v[k], anchor);

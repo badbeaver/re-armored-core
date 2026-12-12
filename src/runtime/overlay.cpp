@@ -168,6 +168,8 @@ static void tab_graphics(void) {
              "The original swaps distant objects (such as enemy ACs)\nfor cut-down models; this keeps the detailed ones.");
     checkbox("Sub-pixel precision", "graphics", "subpixel", true,
              "Above 1x, polygons use the exact positions the game\ncomputed instead of whole pixels: less wobble, and\nfar-away models no longer lose tiny triangles.");
+    checkbox("Perspective-correct textures", "graphics", "perspective", true,
+             "Above 1x, lines on floors and walls stay straight\ninstead of bending as on the PS1.\nNeeds sub-pixel precision.");
     if (g_gpu_renderer)
         checkbox("Smooth motion", "graphics", "smooth_motion", true,
                  "The game draws a new picture every 2-3 video frames.\nIn between, the 3D is shown part of the way to where\nit moves next, so motion looks smoother (missions,\nabove 1x). The picture is up to one game frame later.");

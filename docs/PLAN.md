@@ -215,7 +215,7 @@ splat calls functions (harmless, never called).
 - Overlay: Dear ImGui (SDL3 + SDL_Renderer backends) in `overlay.cpp`. It edits the
   ini line by line (`input_ini_set`, keeping comments; missing sections are added)
   and reloads the bindings; tested in `input_test`.
-- Not done: perspective-correct textures, a depth buffer, filling the hairline gaps left
+- Not done: a depth buffer, filling the hairline gaps left
   where a vertex lies on a neighbour's edge.
   The game's GTE output is integer pixels, so wobble remains at any scale.
 
@@ -251,6 +251,13 @@ splat calls functions (harmless, never called).
   1661, bridge and sea 1512 -> 1160. The last two include thin strips of open background.
   What is left is mostly hairlines, where a corner lies on a neighbour's edge; the 1x
   picture has them too.
+- Perspective-correct textures (`perspective`): the tag also gives each corner's 1 / depth
+  (`interp_unit`). When every corner of a polygon has it, u/z, v/z and 1/z are interpolated
+  and divided per pixel, in both renderers; otherwise the texture stays affine. Positions
+  are untouched, so it opens no gaps. The result is clamped to the triangle's texture
+  rectangle: with MSAA the sampled centre can lie outside the triangle. Vertex colours stay
+  affine. In the training arena the far tile lines zigzagged without it; the bend that
+  remains beside the yellow trench is in the model (tiles there slope 250 units down).
 - Remaining gaps on far ACs are parts thinner than a hi-res pixel (they fill in at 8x).
   The real fix is anti-aliasing / supersampling, best done with the GPU renderer (M7).
 - Flickering holes in far ACs: not the primitive buffer (no parts skipped) and not

@@ -66,6 +66,7 @@ int g_fullscreen = 0;
 int g_ws_now = 0;
 int g_full_detail = 1;
 int g_subpixel = 1;
+int g_perspective = 1;      /* textures with correct perspective */
 int g_interp = 1;           /* smooth motion (interp.c) */
 int g_gpu_renderer = 1;      /* hi-res picture drawn by the graphics card (else by the CPU) */
 int g_antialias = 4;         /* MSAA samples (graphics card renderer), 0 = off */
@@ -155,6 +156,9 @@ MENU_KEYS_INI
 "# sub-pixel vertex positions above 1x: steadier geometry, and tiny distant triangles\n"
 "# are no longer dropped as if they faced away\n"
 "subpixel = true\n"
+"# textures with correct perspective above 1x (needs subpixel): straight lines on floors and\n"
+"# walls stay straight instead of bending (the PS1 look)\n"
+"perspective = true\n"
 "# smooth motion (gpu renderer above 1x, in missions): the game draws a new picture every\n"
 "# 2-3 video frames; in between, 3D is shown part of the way to its next position (shows the\n"
 "# game up to one picture later)\n"
@@ -227,6 +231,7 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "fullscreen")) g_fullscreen = on;
         else if (!strcmp(k, "full_detail")) g_full_detail = on;
         else if (!strcmp(k, "subpixel")) g_subpixel = on;
+        else if (!strcmp(k, "perspective")) g_perspective = on;
         else if (!strcmp(k, "renderer")) g_gpu_renderer = SDL_strcasecmp(v, "software") != 0;
         else if (!strcmp(k, "antialias")) g_antialias = SDL_strcasecmp(v, "off") == 0 ? 0 : SDL_atoi(v);
         else if (!strcmp(k, "double_sided")) g_double_sided = on;

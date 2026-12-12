@@ -12,7 +12,7 @@ struct SDL_Window;
 
 /* A polygon vertex: position in hi-res pixels (sub-pixel), texture coordinate,
  * colour 0-255. */
-typedef struct { float fx, fy; int u, v, r, g, b; float dx, dy; } GlrVtx;   /* dx, dy: see glr_record */
+typedef struct { float fx, fy; int u, v, r, g, b; float dx, dy, q; } GlrVtx;   /* dx, dy: see glr_record; q: 1 / depth (any scale), 0: unknown */
 
 typedef struct {
     int textured, raw, shaded, semi, semi_mode;

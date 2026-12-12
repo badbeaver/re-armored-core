@@ -56,6 +56,8 @@ int interp_exact(uint32_t word, uint32_t tag, int32_t *x, int32_t *y) {
     return 1;
 }
 
+int32_t interp_unit(uint32_t tag) { return ring[(tag - 1) & RING_MASK].unit; }
+
 /* Joining: vertices that meet in the world but belong to different objects (two
  * tiles side by side, each with its own matrix) are projected a little apart, and a
  * gap opens between them. The first one drawn in a picture sets the place, and later

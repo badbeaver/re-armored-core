@@ -122,6 +122,9 @@ Graphics (`[graphics]` in the ini):
   back-face test use it, so geometry wobbles less, tiny distant triangles aren't culled by
   rounding, and pieces of terrain that should touch are drawn touching. (`AC_GAPS=1` in
   the environment shows the gaps that are left in magenta.)
+- `perspective` (default on, above 1x, needs `subpixel`): textures are drawn with correct
+  perspective. The PS1 stretches them flat over each triangle, which bends straight lines on
+  floors and walls, most on the large far-away pieces. `--perspective 0|1` overrides it.
 - `double_sided` (default on): distant models (ACs, MTs, props the game counts as far
   away; not terrain) are drawn two-sided, so thin one-sided plates don't open
   flickering holes as they turn. Near models stay one-sided: the PS1 has no depth

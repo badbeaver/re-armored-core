@@ -140,24 +140,30 @@ static int any_dirty;
 /* Vertex: position in hi-res pixels, colour 0-255, texture coordinate, and
  * per-primitive words: tex = page x/64 | page y/256 << 4 | depth << 5;
  * clut = x/16 | y << 6; win = texture window mask/offset (5 bits each);
- * flags (see F_ below) | sprite base u << 16 | base v << 24. */
+ * flags (see F_ below) | sprite base u << 16 | base v << 24.
+ * F_PERSP (textures with correct perspective): u, v are multiplied by q = 1 / depth, and
+ * lim holds the triangle's texture rectangle (umin | vmin << 8 | umax << 16 | vmax << 24):
+ * with MSAA a pixel's centre can lie outside, where the division overshoots quickly. */
 typedef struct {
     float x, y, u, v;
     uint8_t r, g, b, a;
     uint32_t tex, clut, win, flags;
+    float q;
+    uint32_t lim;
 } GV;
 
-enum { F_TEXTURED = 1, F_RAW = 2, F_SPRITE = 4, F_FLIPX = 8, F_FLIPY = 16, F_DIRECT = 32, F_SHADED = 64 };
+enum { F_TEXTURED = 1, F_RAW = 2, F_SPRITE = 4, F_FLIPX = 8, F_FLIPY = 16, F_DIRECT = 32, F_SHADED = 64, F_PERSP = 128 };
 
 static const char *DRAW_VS =
     "#version 330 core\n"
     "layout(location=0) in vec2 a_pos; layout(location=1) in vec2 a_uv; layout(location=2) in vec4 a_col;\n"
-    "layout(location=3) in uvec4 a_info;\n"
+    "layout(location=3) in uvec4 a_info; layout(location=4) in float a_q; layout(location=5) in uint a_lim;\n"
     "uniform vec2 u_size;\n"
     "noperspective out vec2 v_uv; noperspective out vec3 v_col; flat out uvec4 v_info; flat out vec3 v_flat;\n"
+    "noperspective out float v_q; flat out uint v_lim;\n"
     "void main() {\n"
     "  gl_Position = vec4(a_pos / u_size * 2.0 - 1.0, 0.0, 1.0);\n"
-    "  v_uv = a_uv; v_col = a_col.rgb * 255.0; v_flat = a_col.rgb * 255.0; v_info = a_info;\n"
+    "  v_uv = a_uv; v_col = a_col.rgb * 255.0; v_flat = a_col.rgb * 255.0; v_info = a_info; v_q = a_q; v_lim = a_lim;\n"
     "}\n";
 
 static const char *DRAW_FS =
@@ -165,6 +171,7 @@ static const char *DRAW_FS =
     "uniform usampler2D u_vram;\n"
     "uniform int u_pass;   /* 0 all texels, 1 opaque texels only, 2 semi-transparent texels only */\n"
     "noperspective in vec2 v_uv; noperspective in vec3 v_col; flat in uvec4 v_info; flat in vec3 v_flat;\n"
+    "noperspective in float v_q; flat in uint v_lim;\n"
     "out vec4 o_col;\n"
     "uint px(int x, int y) { return texelFetch(u_vram, ivec2(x & 1023, y & 511), 0).r; }\n"
     "vec4 out5(uvec3 c) { return vec4(vec3(c << 3u) / 255.0, 1.0); }\n"
@@ -185,7 +192,10 @@ static const char *DRAW_FS =
     "    u = (flags & 8u) != 0u ? bu - ou : bu + ou;\n"
     "    v = (flags & 16u) != 0u ? bv - ov : bv + ov;\n"
     "  } else {\n"
-    "    u = int(floor(v_uv.x + 1e-3)); v = int(floor(v_uv.y + 1e-3));\n"
+    "    vec2 t = v_uv;\n"
+    "    if ((flags & 128u) != 0u)\n"
+    "      t = clamp(t / max(v_q, 1e-6), vec2(v_lim & 255u, (v_lim >> 8) & 255u), vec2((v_lim >> 16) & 255u, v_lim >> 24));\n"
+    "    u = int(floor(t.x + 1e-3)); v = int(floor(t.y + 1e-3));\n"
     "  }\n"
     "  uint win = v_info.z;\n"
     "  int mx = int(win & 31u), my = int((win >> 5) & 31u), ox = int((win >> 10) & 31u), oy = int((win >> 15) & 31u);\n"
@@ -314,7 +324,9 @@ int glr_init(SDL_Window *win) {
     GL(VertexAttribPointer)(1, 2, GL_FLOAT, GL_FALSE, sizeof(GV), (void *)offsetof(GV, u));
     GL(VertexAttribPointer)(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GV), (void *)offsetof(GV, r));
     GL(VertexAttribIPointer)(3, 4, GL_UNSIGNED_INT, sizeof(GV), (void *)offsetof(GV, tex));
-    for (int i = 0; i < 4; i++) GL(EnableVertexAttribArray)(i);
+    GL(VertexAttribPointer)(4, 1, GL_FLOAT, GL_FALSE, sizeof(GV), (void *)offsetof(GV, q));
+    GL(VertexAttribIPointer)(5, 1, GL_UNSIGNED_INT, sizeof(GV), (void *)offsetof(GV, lim));
+    for (int i = 0; i < 6; i++) GL(EnableVertexAttribArray)(i);
 
     GL(GenTextures)(1, &nat_tex);
     GL(ActiveTexture)(GL_TEXTURE1);
@@ -513,7 +525,7 @@ int g_draw_area[4] = {0, 0, 1023, 511};
 
 void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPrim *p) {
     if (!S) return;
-    uint32_t tex = 0, clut = 0, win = 0;
+    uint32_t tex = 0, clut = 0, win = 0, lim = 0;
     uint32_t flags = (p->textured ? F_TEXTURED : 0) | (p->raw ? F_RAW : 0) | (p->shaded ? F_SHADED : 0);
     if (p->textured) {
         int umin = a->u, umax = a->u, vmin = a->v, vmax = a->v;
@@ -524,6 +536,10 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
         }
         sync_texture(p, umin, vmin, umax, vmax);
         tex_words(p, &tex, &clut, &win);
+        if (a->q > 0 && b->q > 0 && c->q > 0) {
+            flags |= F_PERSP;
+            lim = (uint32_t)umin | (uint32_t)vmin << 8 | (uint32_t)umax << 16 | (uint32_t)vmax << 24;
+        }
     }
     set_state(p->semi, p->semi_mode, p->textured, 1);
     GV *o = reserve(3);
@@ -535,7 +551,8 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
          * the loading screen's picture); there edges stay on pixel boundaries. */
         float sh = samples > 1 ? 0.0f : 0.5f;
         o[i].x = vs[i]->fx + sh; o[i].y = vs[i]->fy + sh;
-        o[i].u = (float)vs[i]->u; o[i].v = (float)vs[i]->v;
+        float q = flags & F_PERSP ? vs[i]->q : 1.0f;
+        o[i].u = (float)vs[i]->u * q; o[i].v = (float)vs[i]->v * q; o[i].q = q; o[i].lim = lim;
         o[i].r = (uint8_t)vs[i]->r; o[i].g = (uint8_t)vs[i]->g; o[i].b = (uint8_t)vs[i]->b; o[i].a = 255;
         o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags;
         float *d = deltas + 2 * (o - verts + i);
