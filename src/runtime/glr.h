@@ -44,6 +44,7 @@ void glr_flush(void);
  * frame of the shown buffer with vertices moved (1 - a) of the way back (a >= 1
  * or nothing recorded: the picture itself). */
 void glr_record(int y);
+void glr_record_cancel(void);     /* the frame being recorded is not to be interpolated */
 void glr_interp(float a);
 
 void glr_frame_vram(int x, int y, int w, int h, int ox, int oy, int pw, int ph);

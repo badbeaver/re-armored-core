@@ -128,31 +128,21 @@ int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y) {
     return 1;
 }
 
-/* Vertex identity (for frame interpolation, interp.c): each projected vertex gets
- * a key naming which vertex of which model it is: where its input came from (the
- * address lwc2 loaded VXYn from, 0 if set otherwise) and its model coordinates.
- * Copies of one model drawn several times (floor tiles, buildings) share keys;
- * interp.c tells them apart by position. The renderer finds the key by the screen
- * word, as the sub-pixel positions above. Two different vertices on the same word
- * in one drawing list make the word ambiguous (no key). */
-#define KEY_BITS 18
-#define KEY_AMBIG 0xFFFFFFFFu
-static struct { uint32_t word, gen, key; } vkey[1u << KEY_BITS];
-static uint32_t vgen = 1;
+/* Vertex identity (for frame interpolation, interp.c): each projected vertex is
+ * reported with a key naming the model vertex (where its input came from: the
+ * address lwc2 loaded VXYn from, 0 if set otherwise; and its model coordinates)
+ * and an instance number, which changes when the game loads a new rotation or
+ * translation (one object, or one part of it). */
 static uint32_t vsrc[3];        /* lwc2 address of VXY0-2 (0: written otherwise) */
-void gte_vertex_list(void) { vgen++; }
-uint32_t gte_vertex_key(uint32_t word) {
-    uint32_t h = (word * 2654435761u) >> (32 - KEY_BITS);
-    if (vkey[h].word != word || vgen - vkey[h].gen > 4 || vkey[h].key == KEY_AMBIG) return 0;
-    return vkey[h].key;
-}
-static void vertex_key(uint32_t word, uint32_t src, int32_t vx, int32_t vy, int32_t vz) {
-    uint32_t key = src * 2654435761u ^ (uint32_t)vx * 73856093u ^ (uint32_t)vy * 19349663u ^ (uint32_t)vz * 83492791u;
+static uint32_t inst_id = 1;
+static int inst_used;           /* a vertex was projected with the current matrix */
+static void report_vertex(uint32_t word, uint32_t src, const int32_t v[3], int64_t x, int64_t y) {
+    if (x < -0x3FF0000 || x >= 0x3FF0000 || y < -0x3FF0000 || y >= 0x3FF0000) return;
+    uint32_t key = src * 2654435761u ^ (uint32_t)v[0] * 73856093u ^ (uint32_t)v[1] * 19349663u ^ (uint32_t)v[2] * 83492791u;
     key ^= key >> 15; key *= 0x2C1B3C6Du; key ^= key >> 12;
-    if (key == 0 || key == KEY_AMBIG) key = 1;
-    uint32_t h = (word * 2654435761u) >> (32 - KEY_BITS);
-    if (vkey[h].word == word && vkey[h].gen == vgen && vkey[h].key != key) vkey[h].key = KEY_AMBIG;
-    else { vkey[h].word = word; vkey[h].gen = vgen; vkey[h].key = key; }
+    if (!key) key = 1;
+    inst_used = 1;
+    interp_projected(word, key, inst_id, (int32_t)x, (int32_t)y);
 }
 
 static void push_sxy(Cpu *c, int32_t x, int32_t y) {
@@ -231,7 +221,7 @@ static void rtp(Cpu *c, int n, int last) {
         uint32_t h = prec_hash(D[14]);
         prec[h].word = D[14]; prec[h].frame = prec_frame; prec[h].x = (int32_t)x; prec[h].y = (int32_t)y;
     }
-    if (g_interp_on) vertex_key(D[14], vsrc[n], v[0], v[1], v[2]);
+    if (g_interp_on) report_vertex(D[14], vsrc[n], v, x, y);
     D[24] = (uint32_t)(int32_t)y;
     if (last) {
         int64_t m0 = check_mac0((int64_t)div * lo16(C[27]) + (int32_t)C[28]);
@@ -509,6 +499,7 @@ uint32_t gte_cfc2(Cpu *c, int reg) {
 }
 
 void gte_ctc2(Cpu *c, int reg, uint32_t v) {
+    if (reg < 8 && inst_used) { inst_id++; inst_used = 0; }   /* new matrix: new instance */
     if (reg == 31) {
         v &= 0x7FFFF000u;
         if (v & 0x7F87E000u) v |= 0x80000000u;

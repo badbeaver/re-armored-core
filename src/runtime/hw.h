@@ -151,12 +151,13 @@ int wshud_anchor(uint32_t pkt, int *anchor);
 void gte_precise_frame(void);
 /* Frame interpolation (interp.c): the identity of the projected vertex behind a
  * screen-coordinate word (0: unknown), and the start of a drawing list. */
-uint32_t gte_vertex_key(uint32_t word);
-void gte_vertex_list(void);
+
 extern int g_interp;            /* option: smooth motion (interp.c) */
 extern int g_interp_on;         /* in effect this video frame */
 void interp_draw_area(int y);
-int interp_offset(uint32_t key, int x, int y, int limit, float *dx, float *dy);   /* 1: matched */
+void interp_list(void);         /* a drawing list starts */
+void interp_projected(uint32_t word, uint32_t key, uint32_t inst, int32_t x, int32_t y);   /* from the GTE, 16.16 */
+int interp_vertex(uint32_t word, int scale, float *dx, float *dy);   /* 1: matched */
 int interp_word(uint32_t word, float *dx, float *dy);          /* offset already given to this screen word */
 void interp_word_set(uint32_t word, float dx, float dy);
 void interp_vblank(int usable, int shown_y);

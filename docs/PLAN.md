@@ -48,6 +48,9 @@
   and back is the right mouse button. Menus should get their own bindings (arrows and
   WASD to move, Enter/Space to confirm, Esc/Backspace to go back) while a mission's
   controls stay as they are.
+- [ ] Language option in the settings (ini and overlay): with a language chosen, the
+  language select at boot is skipped and that language used (with skip_intros, boot
+  goes straight to the title screen in it)
 - [x] Final project: smoother motion than the original. The PAL game shows 50 frames/s
   but draws a new picture only every 2-3 frames (about 20 Hz); with `smooth_motion` the
   frames in between show the 3D part of the way to its next position (GPU renderer above
@@ -251,11 +254,21 @@ splat calls functions (harmless, never called).
   lists (the polygons of a picture are drawn in the list after the one that started
   while they were projected). Model drawers copy SXY through the scratchpad, so the
   word is the only link from GTE to polygon.
-- Copies of one model (floor tiles, buildings) share keys: each vertex is matched to
-  the nearest vertex with its key in the previous picture, within 64 native pixels. A
-  first version told copies apart by draw order (key + occurrence count); on outdoor
-  stages, where the set of drawn tiles changes, tiles were matched to neighbours: they
-  slid with a still camera and opened black gaps while it turned.
+- Copies of one model (floor tiles, buildings) share keys, so a whole instance (the
+  vertices projected with one matrix; a ctc2 to RT/TR starts a new one) is matched at
+  once: each vertex votes for the instance of the nearest vertex with its key in the
+  previous picture, within 64 native pixels. Earlier versions went wrong by telling
+  copies apart by draw order (tiles slid and opened gaps when the set of drawn tiles
+  changed) and by matching each vertex alone (one tile's corners went to different
+  copies: stretched floor strips).
+- A polygon moves only if all its corners but one at most are matched: a HUD corner can
+  land on a projected vertex's screen word by chance (digits shifted).
+- A picture where over 8% of the vertices found no match within the limit (a camera
+  snap, a cut) is shown as it is. In-between frames start from the real picture, not
+  from black, so a gap between moved polygons does not show.
+- Left over: a floor tile is now and then still matched to a neighbouring copy (a faint
+  edge for one frame). If it matters: solve the camera's movement between pictures from
+  the GTE matrices of the instances and pair static copies by it.
 - Coverage in the training mission: about 55% of polygon vertices are matched to the
   previous picture: all 3D models, walls and floor. The rest: the HUD, 2D effects
   placed around one projected point (boost glow, flashes), and a flat panel behind the

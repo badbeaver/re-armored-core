@@ -665,6 +665,9 @@ int glr_set_scale(int s, int n) {
 int glr_scale(void) { return S; }
 int glr_samples(void) { return S ? samples : 0; }
 
+static void resolve(void);
+static void show(GLuint tex, float u0, float v0, float u1, float v1, float x0, float y0, float x1, float y1, int linear);
+
 /* ---- frame interpolation ----------------------------------------------------------- */
 
 void glr_record(int y) {
@@ -673,6 +676,11 @@ void glr_record(int y) {
     if (y < 0) { rec = NULL; return; }
     rec = recs[0].y == y ? &recs[0] : recs[1].y == y ? &recs[1] : (rec == &recs[0] ? &recs[1] : &recs[0]);
     rec->y = y; rec->valid = 1; rec->n_ops = 0; rec->n_v = 0;
+}
+
+void glr_record_cancel(void) {
+    glr_flush();
+    if (rec) rec->valid = 0;
 }
 
 /* Draw the shown buffer's recorded frame again, each vertex moved (1 - a) of the
@@ -685,6 +693,7 @@ void glr_interp(float a) {
     if (!r || !r->valid || !r->n_ops) return;
     glr_flush();
     upload_dirty();
+    resolve();
     int w = frame.w * S, h = frame.h * S;
     if (itp_w != w || itp_h != h || itp_samples != samples) {
         make_target(&itp_tex, &itp_fbo, w, h, GL_LINEAR);
@@ -716,6 +725,21 @@ void glr_interp(float a) {
     for (int k = 0; k < r->n_ops; k++) {
         const RecOp *o = &r->ops[k];
         GL(Scissor)(o->st.x0 * S - ox, o->st.y0 * S - oy, (o->st.x1 - o->st.x0 + 1) * S, (o->st.y1 - o->st.y0 + 1) * S);
+        if (o->fill && o->st.x0 <= frame.x && o->st.y0 <= frame.y && o->st.x1 >= frame.x + frame.w - 1 && o->st.y1 >= frame.y + frame.h - 1) {
+            /* the picture's clear: start from the picture itself instead, so any
+             * gap left between moved polygons shows it rather than black */
+            GL(Disable)(GL_SCISSOR_TEST);
+            set_blend(0);
+            GL(Viewport)(0, 0, w, h);
+            float W = (float)(1024 * S), H = (float)(512 * S);
+            show(hi_tex, ox / W, oy / H, (ox + w) / W, (oy + h) / H, -1, -1, 1, 1, 0);
+            GL(Viewport)(-ox, -oy, 1024 * S, 512 * S);
+            GL(UseProgram)(draw_prog);
+            GL(BindVertexArray)(vao);
+            GL(BindBuffer)(GL_ARRAY_BUFFER, vbo);
+            GL(Enable)(GL_SCISSOR_TEST);
+            continue;
+        }
         if (o->fill) {
             uint16_t c = o->color;
             GL(ClearColor)((float)((c & 31) << 3) / 255.0f, (float)(((c >> 5) & 31) << 3) / 255.0f, (float)(((c >> 10) & 31) << 3) / 255.0f, 1);

@@ -496,16 +496,22 @@ static void polygon(void) {
             words[k] = cmd[1 + (shaded ? k * (2 + (textured ? 1 : 0)) : k * (1 + (textured ? 1 : 0)))];
             got[k] = interp_word(words[k], &v[k].dx, &v[k].dy);
             if (!got[k]) {
-                got[k] = interp_offset(gte_vertex_key(words[k]), v[k].hx - g.off_x * S, v[k].hy - g.off_y * S, 64 * S, &v[k].dx, &v[k].dy);
+                got[k] = interp_vertex(words[k], S, &v[k].dx, &v[k].dy);
                 if (got[k]) interp_word_set(words[k], v[k].dx, v[k].dy);
             }
             if (got[k]) { known++; sx += v[k].dx; sy += v[k].dy; }
         }
-        for (int k = 0; k < n; k++)
-            if (!got[k]) {   /* moves with the polygon's other vertices, or stays */
-                v[k].dx = known ? sx / known : 0; v[k].dy = known ? sy / known : 0;
-                if (known) interp_word_set(words[k], v[k].dx, v[k].dy);
-            }
+        if (known < n - 1) {
+            /* 2D (HUD, sprites): a corner can land on a projected vertex's word by
+             * chance; 3D polygons have all corners projected (all but one, at most) */
+            for (int k = 0; k < n; k++) v[k].dx = v[k].dy = 0;
+            known = 0;
+        } else
+            for (int k = 0; k < n; k++)
+                if (!got[k]) {   /* moves with the polygon's other vertices */
+                    v[k].dx = sx / known; v[k].dy = sy / known;
+                    interp_word_set(words[k], v[k].dx, v[k].dy);
+                }
         static int dbg = -1;   /* AC_INTERP_DEBUG=1: polygons with no known vertex in magenta */
         if (dbg < 0) dbg = getenv("AC_INTERP_DEBUG") != NULL;
         if (dbg && !known) tint = 1;
