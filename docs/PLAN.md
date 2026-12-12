@@ -215,7 +215,8 @@ splat calls functions (harmless, never called).
 - Overlay: Dear ImGui (SDL3 + SDL_Renderer backends) in `overlay.cpp`. It edits the
   ini line by line (`input_ini_set`, keeping comments; missing sections are added)
   and reloads the bindings; tested in `input_test`.
-- Not done: a GPU-API renderer (texture filtering, PGXP-style sub-pixel vertices).
+- Not done: perspective-correct textures, a depth buffer, filling the hairline gaps left
+  where a vertex lies on a neighbour's edge.
   The game's GTE output is integer pixels, so wobble remains at any scale.
 
 ## Distant detail notes
@@ -230,9 +231,26 @@ splat calls functions (harmless, never called).
   the drawer's arguments against the player-enemy distance (switch at about 5000).
 - `lod` hooks zero the base when full_detail is on.
 - Only mission 1 (engine 206) was tested; 207/208 use the same code layout.
-- Sub-pixel positions (`subpixel`): gte.c keeps a table from each SXY word to its 16.16
-  position (last 2 frames); gpu.c polygons and NCLIP look words up there. In the
-  mission-1 opening the exact NCLIP keeps ~1.4% of tested faces that rounding culled.
+- Sub-pixel positions (`subpixel`), carried through the game's code (the idea of PGXP):
+  the GTE numbers every vertex it projects; that tag travels with the SXY word through
+  registers, RAM and the scratchpad (recomp.h "tags", emitted by recomp.py for word
+  loads, stores and moves) to the GPU command. It counts only while the word still equals
+  the one projected, so stale tags are harmless. Covers 91-97% of polygon vertices.
+- Before, positions were looked up by the SXY word alone. Vertices that share a pixel got
+  each other's position: 27-35% of vertices were off by ~0.45 px. NCLIP used them too, so
+  above 1x the game drew other polygons, ran at slightly other times and a scripted fight
+  went differently. Now pictures at 1x and 4x show the same fight and the same save card.
+- The position is computed from the unrounded view-space vertex: the GTE divides whole
+  units, and near the camera one unit is several pixels.
+- Joining (interp.c): pieces that meet in the world but have their own matrices project a
+  little apart, which the shared lookup had partly hidden. Vertices of different objects
+  within reach and at the same depth are put in one place. Without the depth check, parts
+  of the player's AC stuck to floor corners behind them.
+- `AC_GAPS=1` clears the picture to magenta in missions, to show gaps. Slivers (4 px wide
+  at most) per picture at 4x, before -> now: training arena 259 -> 135, sewers 1922 ->
+  1661, bridge and sea 1512 -> 1160. The last two include thin strips of open background.
+  What is left is mostly hairlines, where a corner lies on a neighbour's edge; the 1x
+  picture has them too.
 - Remaining gaps on far ACs are parts thinner than a hi-res pixel (they fill in at 8x).
   The real fix is anti-aliasing / supersampling, best done with the GPU renderer (M7).
 - Flickering holes in far ACs: not the primitive buffer (no parts skipped) and not
@@ -255,11 +273,9 @@ splat calls functions (harmless, never called).
   every 2-3 vblanks (44 pictures per 100 vblanks in the first mission).
 - Vertex identity: rtp() keys each projected vertex by the model vertex: the address
   lwc2 loaded its VXY from (recompiler: `gte_lwc2`; 0 if set by mtc2) and its model
-  coordinates. The key is stored by the screen word (as the sub-pixel positions), and
-  a word two different vertices share in one list is dropped. Keys stay valid for 4
-  lists (the polygons of a picture are drawn in the list after the one that started
-  while they were projected). Model drawers copy SXY through the scratchpad, so the
-  word is the only link from GTE to polygon.
+  coordinates. A polygon's
+  corner finds its key by its tag (see the sub-pixel positions). Earlier the screen word
+  was the link, which lost every word two vertices shared.
 - Copies of one model (floor tiles, buildings) share keys, so a whole instance (the
   vertices projected with one matrix; a ctc2 to RT/TR starts a new one) is matched at
   once: each vertex votes for the instance of the nearest vertex with its key in the
@@ -267,8 +283,7 @@ splat calls functions (harmless, never called).
   copies apart by draw order (tiles slid and opened gaps when the set of drawn tiles
   changed) and by matching each vertex alone (one tile's corners went to different
   copies: stretched floor strips).
-- A polygon moves only if all its corners but one at most are matched: a HUD corner can
-  land on a projected vertex's screen word by chance (digits shifted).
+- A polygon moves only if all its corners but one at most are matched.
 - A picture where over 8% of the vertices found no match within the limit (a camera
   snap, a cut) is shown as it is. In-between frames start from the real picture, not
   from black, so a gap between moved polygons does not show.
@@ -281,8 +296,8 @@ splat calls functions (harmless, never called).
   far wall (`AC_INTERP_DEBUG=1` paints polygons without a match magenta; `AC_INTERP_STATS=1`
   prints the shares). Unmatched vertices of a partly matched polygon move with its other
   vertices. The offset
-  is decided once per screen word per picture and reused by every polygon sharing that
-  word: decided per polygon (a fill-in or a rejected shape in one polygon, not in its
+  is decided once per (joined) position per picture and reused by every polygon there,
+  unless that clearly disagrees with the vertex's own movement: decided per polygon (a fill-in or a rejected shape in one polygon, not in its
   neighbour), shared vertices split and cracks opened across the floor.
 - A picture starts when the drawing area moves to the other buffer; glr then records
   every batch (with each vertex's offset to the previous picture) and fill. On video
@@ -332,8 +347,8 @@ splat calls functions (harmless, never called).
 - Checked: mission + garage save at 4x, every 100th frame: menus and briefing identical,
   mission frames 0.00% of pixels off by more than 24/255; the garage title glow (a
   feedback effect) drifts a little (0.13%) from blend rounding. Save card identical
-  across 1x, software 4x and GPU 4x (re-checked with tools/save_test.sh: above 1x the
-  mission ends ~1000 frames sooner, so the garage presses need GARAGE_SHIFT=-1000). Speed at 8x in the fight: ~2 ms/frame vs ~15.
+  across 1x, software 4x and GPU 4x (re-checked with tools/save_test.sh; the
+  same presses work at every scale). Speed at 8x in the fight: ~2 ms/frame vs ~15.
 - Anti-aliasing: the hi-res target is a multisampled renderbuffer (2/4/8 samples,
   default 4; capped by GL_MAX_SAMPLES and 512 MB), resolved into the shown texture
   once per frame (only the displayed region). Fills (scissored clears), uploads and

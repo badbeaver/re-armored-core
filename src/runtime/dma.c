@@ -57,15 +57,14 @@ static void run(int n) {
         return;
     }
     if (n == 2 && sync == 2) { /* GPU linked list */
-        interp_list();
         for (int guard = 0; guard < 0x40000; guard++) {
             uint32_t hdr = mem_r32(addr), len = hdr >> 24;
             g_pkt_addr = addr;
-            for (uint32_t i = 1; i <= len; i++) gpu_gp0(mem_r32(addr + 4 * i));
+            for (uint32_t i = 1; i <= len; i++) { g_gp0_tag = rc_tag(addr + 4 * i); gpu_gp0(mem_r32(addr + 4 * i)); }
             if (hdr & 0x800000) break;
             addr = hdr & 0x1FFFFC;
         }
-        g_pkt_addr = 0;
+        g_pkt_addr = 0; g_gp0_tag = 0;
         finish(n);
         return;
     }
@@ -73,7 +72,7 @@ static void run(int n) {
     uint32_t start = addr;
     for (uint32_t i = 0; i < count; i++, addr = (addr + step) & 0x1FFFFC) {
         if (n == 2) {
-            if (from_ram) gpu_gp0(mem_r32(addr)); else mem_w32(addr, gpu_gpuread());
+            if (from_ram) { g_gp0_tag = rc_tag(addr); gpu_gp0(mem_r32(addr)); g_gp0_tag = 0; } else mem_w32(addr, gpu_gpuread());
         } else if (n == 3) {
             mem_w32(addr, cdrom_dma_word());
         } else if (n == 4) {

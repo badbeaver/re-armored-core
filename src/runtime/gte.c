@@ -109,24 +109,17 @@ static void push_sz(Cpu *c, uint32_t v) {
     D[16] = D[17]; D[17] = D[18]; D[18] = D[19]; D[19] = v;
 }
 
-/* Sub-pixel positions: rtp() records the exact 16.16 position behind each
- * screen-coordinate word it produces. The hi-res renderer looks polygon
- * vertices up by that word (games copy it into the primitive unchanged), and
- * NCLIP uses it so tiny far-away triangles aren't culled by rounding. Entries
- * older than two frames are ignored. */
-#define PREC_BITS 18
-static struct { uint32_t word, frame; int32_t x, y; } prec[1u << PREC_BITS];
-static uint32_t prec_frame = 1;
+/* Sub-pixel positions: rtp() reports the exact 16.16 position of every vertex to
+ * interp.c and gets a tag for it, which travels with the screen-coordinate word
+ * (recomp.h). The hi-res renderer finds polygon vertices by it, and NCLIP uses it so
+ * tiny far-away triangles aren't culled by rounding. (Looking positions up by the
+ * word alone, as before, confuses vertices that share a pixel.) */
 static int prec_on;            /* g_subpixel and rendering above 1x, this frame */
-static inline uint32_t prec_hash(uint32_t w) { return (w * 2654435761u) >> (32 - PREC_BITS); }
-void gte_precise_frame(void) { prec_frame++; prec_on = g_subpixel && gpu_scale() > 1; }
-int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y) {
-    if (!prec_on) return 0;
-    uint32_t h = prec_hash(word);
-    if (prec[h].word != word || prec_frame - prec[h].frame > 2) return 0;
-    *x = prec[h].x; *y = prec[h].y;
-    return 1;
+void gte_precise_frame(void) { prec_on = g_subpixel && gpu_scale() > 1; }
+int gte_precise_xy(uint32_t word, uint32_t tag, int32_t *x, int32_t *y) {
+    return prec_on && interp_exact(word, tag, x, y);
 }
+static uint32_t dt[3];         /* tags of SXY0-2 */
 
 /* Vertex identity (for frame interpolation, interp.c): each projected vertex is
  * reported with a key naming the model vertex (where its input came from: the
@@ -136,17 +129,18 @@ int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y) {
 static uint32_t vsrc[3];        /* lwc2 address of VXY0-2 (0: written otherwise) */
 static uint32_t inst_id = 1;
 static int inst_used;           /* a vertex was projected with the current matrix */
-static void report_vertex(uint32_t word, uint32_t src, const int32_t v[3], int64_t x, int64_t y) {
-    if (x < -0x3FF0000 || x >= 0x3FF0000 || y < -0x3FF0000 || y >= 0x3FF0000) return;
+static uint32_t report_vertex(uint32_t word, uint32_t src, const int32_t v[3], int64_t x, int64_t y, int32_t unit) {
+    if (x < -0x3FF0000 || x >= 0x3FF0000 || y < -0x3FF0000 || y >= 0x3FF0000) return 0;
     uint32_t key = src * 2654435761u ^ (uint32_t)v[0] * 73856093u ^ (uint32_t)v[1] * 19349663u ^ (uint32_t)v[2] * 83492791u;
     key ^= key >> 15; key *= 0x2C1B3C6Du; key ^= key >> 12;
     if (!key) key = 1;
     inst_used = 1;
-    interp_projected(word, key, inst_id, (int32_t)x, (int32_t)y);
+    return interp_projected(word, key, inst_id, (int32_t)x, (int32_t)y, unit);
 }
 
 static void push_sxy(Cpu *c, int32_t x, int32_t y) {
     D[12] = D[13]; D[13] = D[14];
+    dt[0] = dt[1]; dt[1] = dt[2]; dt[2] = 0;
     D[14] = ((uint32_t)y << 16) | ((uint32_t)x & 0xFFFF);
 }
 
@@ -217,11 +211,22 @@ static void rtp(Cpu *c, int n, int last) {
     int64_t x = check_mac0(px + (int32_t)C[24]);
     int64_t y = check_mac0((int64_t)div * ir(c, 2) + (int32_t)C[25]);
     push_sxy(c, lim_sxy(14, x >> 16), lim_sxy(13, y >> 16));
-    if (prec_on && x >= -0x3FF0000 && x < 0x3FF0000 && y >= -0x3FF0000 && y < 0x3FF0000) {
-        uint32_t h = prec_hash(D[14]);
-        prec[h].word = D[14]; prec[h].frame = prec_frame; prec[h].x = (int32_t)x; prec[h].y = (int32_t)y;
+    if (prec_on || g_interp_on) {
+        /* The position without the GTE's rounding: it divides whole units, and near the
+         * camera one unit is several pixels. unit: that size (16.16 pixels). */
+        int64_t ex = x, ey = y;
+        int32_t unit = 0;
+        double zz = (double)res[2] / 4096.0, h = (double)(C[26] & 0xFFFF);
+        if (sf_shift == 12 && zz * 2 > h && zz < 65535.0) {
+            double f = h / zz, dx = (double)res[0] / 4096.0 * f, dy = (double)res[1] / 4096.0 * f;
+            if (g_ws_now) dx *= 0.75;
+            unit = (int32_t)(f * 65536.0);
+            double tx = dx * 65536.0 + (int32_t)C[24], ty = dy * 65536.0 + (int32_t)C[25];
+            /* not where the GTE clamped something */
+            if (fabs(tx - (double)x) <= unit * 1.5 + 65536.0 && fabs(ty - (double)y) <= unit * 1.5 + 65536.0) { ex = (int64_t)tx; ey = (int64_t)ty; }
+        }
+        dt[2] = report_vertex(D[14], vsrc[n], v, ex, ey, unit);
     }
-    if (g_interp_on) report_vertex(D[14], vsrc[n], v, x, y);
     D[24] = (uint32_t)(int32_t)y;
     if (last) {
         int64_t m0 = check_mac0((int64_t)div * lo16(C[27]) + (int32_t)C[28]);
@@ -249,8 +254,8 @@ static void nclip(Cpu *c) {
 }
 static void nclip_body(Cpu *c) {
     int32_t px[3], py[3];
-    if (prec_on && gte_precise_xy(D[12], &px[0], &py[0]) && gte_precise_xy(D[13], &px[1], &py[1]) &&
-        gte_precise_xy(D[14], &px[2], &py[2])) {
+    if (prec_on && gte_precise_xy(D[12], dt[0], &px[0], &py[0]) && gte_precise_xy(D[13], dt[1], &px[1], &py[1]) &&
+        gte_precise_xy(D[14], dt[2], &px[2], &py[2])) {
         /* the same sum with exact positions; games test its sign */
         double x0 = px[0] / 65536.0, y0 = py[0] / 65536.0, x1 = px[1] / 65536.0, y1 = py[1] / 65536.0;
         double x2 = px[2] / 65536.0, y2 = py[2] / 65536.0;
@@ -461,6 +466,14 @@ uint32_t gte_mfc2(Cpu *c, int reg) {
     }
 }
 
+uint32_t gte_tag(Cpu *c, int reg) { (void)c; return dt[reg == 15 ? 2 : reg - 12]; }
+
+void gte_mtc2t(Cpu *c, int reg, uint32_t v, uint32_t tag) {
+    gte_mtc2(c, reg, v);
+    if (reg == 15) { dt[0] = dt[1]; dt[1] = dt[2]; dt[2] = tag; }
+    else dt[reg - 12] = tag;
+}
+
 void gte_mtc2(Cpu *c, int reg, uint32_t v) {
     if (reg == 0 || reg == 2 || reg == 4) vsrc[reg / 2] = 0;
     switch (reg) {
@@ -486,6 +499,7 @@ void gte_mtc2(Cpu *c, int reg, uint32_t v) {
 }
 
 void gte_lwc2(Cpu *c, int reg, uint32_t addr) {
+    if (reg >= 12 && reg <= 15) { gte_mtc2t(c, reg, mem_r32(addr), rc_tag(addr)); return; }
     gte_mtc2(c, reg, mem_r32(addr));
     if (reg == 0 || reg == 2 || reg == 4) vsrc[reg / 2] = addr;
 }

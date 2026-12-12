@@ -76,6 +76,7 @@ void dma_event(void);
 void gpu_init(void);
 uint32_t gpu_read(uint32_t addr);
 void gpu_write(uint32_t addr, uint32_t v);
+extern uint32_t g_gp0_tag;      /* tag of the word given to gpu_gp0 next (dma.c) */
 void gpu_gp0(uint32_t v);
 uint32_t gpu_gpuread(void);
 void gpu_vblank(void);              /* present a frame */
@@ -139,9 +140,9 @@ extern int g_double_sided;    /* distant models drawn two-sided */
 void gte_nocull_next(void);   /* the next NCLIP reports front-facing unless degenerate (distant models) */
 void gte_far_object(int far); /* the model being drawn is a distant one */
 /* sub-pixel vertex positions for the hi-res renderer */
-/* Exact (16.16) screen position the GTE computed for a screen-coordinate word,
- * if it projected one recently; 0 if not known. */
-int gte_precise_xy(uint32_t word, int32_t *x, int32_t *y);
+/* Exact (16.16) screen position the GTE computed for a screen-coordinate word and its tag (recomp.h),
+ * 0 if not known. */
+int gte_precise_xy(uint32_t word, uint32_t tag, int32_t *x, int32_t *y);
 int gpu_display_width(void);
 extern uint32_t g_pkt_addr;          /* dma.c: the GPU linked-list packet being sent */
 /* wshud.c: the cockpit HUD keeps its proportions in widescreen */
@@ -157,11 +158,13 @@ void gte_precise_frame(void);
 extern int g_interp;            /* option: smooth motion (interp.c) */
 extern int g_interp_on;         /* in effect this video frame */
 void interp_draw_area(int y);
-void interp_list(void);         /* a drawing list starts */
-void interp_projected(uint32_t word, uint32_t key, uint32_t inst, int32_t x, int32_t y);   /* from the GTE, 16.16 */
-int interp_vertex(uint32_t word, int scale, float *dx, float *dy);   /* 1: matched */
-int interp_word(uint32_t word, float *dx, float *dy);          /* offset already given to this screen word */
-void interp_word_set(uint32_t word, float dx, float dy);
+void join_draw_area(int y);     /* the drawing area moved: maybe a new picture */
+int interp_position(uint32_t word, uint32_t tag, int big, int32_t *x, int32_t *y);   /* exact (16.16), joined with neighbours */
+uint32_t interp_projected(uint32_t word, uint32_t key, uint32_t inst, int32_t x, int32_t y, int32_t unit);   /* from the GTE, 16.16; returns its tag */
+int interp_exact(uint32_t word, uint32_t tag, int32_t *x, int32_t *y);   /* 1: this word is that projection */
+int interp_vertex(uint32_t word, uint32_t tag, int scale, float *dx, float *dy);   /* 1: matched */
+int interp_known(int32_t x, int32_t y, float *dx, float *dy);   /* offset already given to this position */
+void interp_known_set(int32_t x, int32_t y, float dx, float dy);
 void interp_vblank(int usable, int shown_y);
 void gpu_set_scale(int scale);
 int gpu_scale(void);

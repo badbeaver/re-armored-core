@@ -15,6 +15,12 @@
       }
     },
     {
+      "name": "clang-cl-dev",
+      "displayName": "clang-cl in its own folder (builds while the game from clang-cl is running)",
+      "inherits": "clang-cl",
+      "binaryDir": "${sourceDir}/build/clang-cl-dev"
+    },
+    {
       "name": "clang-cl-watch",
       "displayName": "clang-cl with store watching (finding game variables)",
       "inherits": "clang-cl",
@@ -33,6 +39,11 @@
     {
       "name": "release",
       "configurePreset": "clang-cl",
+      "configuration": "Release"
+    },
+    {
+      "name": "dev",
+      "configurePreset": "clang-cl-dev",
       "configuration": "Release"
     },
     {

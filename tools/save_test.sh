@@ -7,9 +7,8 @@
 # The timings follow the game's own (emulated) time; if a change moves the end of the
 # mission, the garage presses land on the wrong menu and no save is written: look at
 # OUTDIR/f-*.bmp (every 100 frames) and set GARAGE_SHIFT (frames, negative = earlier)
-# so that 6720 + GARAGE_SHIFT falls just after "You have new mail" appears. Above 1x
-# the enhancements make the game's code take other paths and the mission ends sooner:
-# GARAGE_SHIFT=-1000 at --scale 4 (with the default graphics options).
+# so that 6720 + GARAGE_SHIFT falls just after "You have new mail" appears.
+# The same timings work at every --scale.
 set -e
 out=$1; shift
 exe=${ACRECOMP:-build/clang-cl/Release/acrecomp.exe}

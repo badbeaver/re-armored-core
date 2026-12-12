@@ -25,6 +25,7 @@
  *    replays it with vertices (j + 1) / n of the way there (n: how long recent
  *    pictures were shown, on average). */
 #include "hw.h"
+#include <math.h>
 #include "glr.h"
 
 #include <stdio.h>
@@ -33,30 +34,89 @@
 
 int g_interp_on;           /* in effect for this video frame */
 
-/* Projected vertices as the GTE reported them (a ring), and the screen word ->
- * projection map (a word two different vertices share in one list is dropped). */
+/* Projected vertices as the GTE reported them (a ring). A vertex's tag is its
+ * number, counted from 1; generated code carries it with the screen word (recomp.h). */
 #define RING_BITS 17
 #define RING_MASK ((1u << RING_BITS) - 1)
-typedef struct { uint32_t word, key, inst; int32_t x, y; } Proj;
+typedef struct { uint32_t word, key, inst; int32_t x, y, unit; } Proj;   /* unit: size of one model unit there */
 static Proj ring[1u << RING_BITS];
-static uint32_t n_proj, list_gen = 1;
-#define MAP_BITS 18
-#define AMBIG 0xFFFFFFFFu
-static struct { uint32_t word, gen, idx; } wmap[1u << MAP_BITS];
+static uint32_t n_proj;
 
-void interp_list(void) { list_gen++; }
+uint32_t interp_projected(uint32_t word, uint32_t key, uint32_t inst, int32_t x, int32_t y, int32_t unit) {
+    Proj *p = &ring[n_proj++ & RING_MASK];
+    p->word = word; p->key = key; p->inst = inst; p->x = x; p->y = y; p->unit = unit;
+    return n_proj;
+}
 
-void interp_projected(uint32_t word, uint32_t key, uint32_t inst, int32_t x, int32_t y) {
-    uint32_t idx = n_proj++;
-    Proj *p = &ring[idx & RING_MASK];
-    p->word = word; p->key = key; p->inst = inst; p->x = x; p->y = y;
-    uint32_t h = (word * 2654435761u) >> (32 - MAP_BITS);
-    if (wmap[h].word == word && wmap[h].gen == list_gen && wmap[h].idx != AMBIG && n_proj - 1 - wmap[h].idx <= RING_MASK &&
-        (ring[wmap[h].idx & RING_MASK].key != key || ring[wmap[h].idx & RING_MASK].inst != inst))
-        wmap[h].idx = AMBIG;
-    else if (!(wmap[h].word == word && wmap[h].gen == list_gen && wmap[h].idx == AMBIG)) {
-        wmap[h].word = word; wmap[h].gen = list_gen; wmap[h].idx = idx;
-    }
+int interp_exact(uint32_t word, uint32_t tag, int32_t *x, int32_t *y) {
+    if (!tag || n_proj - tag >= RING_MASK) return 0;
+    const Proj *p = &ring[(tag - 1) & RING_MASK];
+    if (p->word != word) return 0;
+    *x = p->x; *y = p->y;
+    return 1;
+}
+
+/* Joining: vertices that meet in the world but belong to different objects (two
+ * tiles side by side, each with its own matrix) are projected a little apart, and a
+ * gap opens between them. The first one drawn in a picture sets the place, and later
+ * ones of other objects within reach move there. Reach: the size of one model unit
+ * (the matrices are rounded to units), at least a quarter of a native pixel; between
+ * large polygons JOIN_BIG, because the game's own terrain misses by up to a pixel
+ * where pieces drawn at different scales meet (a black line on the PS1 as well).
+ * Small polygons must not reach that far: distant models would lose detail. Where a
+ * vertex went is remembered, so all polygons sharing it go along.
+ * Only at the same depth: a corner of the player's machine often lies within a pixel of
+ * a floor corner far behind it. The unit's size tells the depth; far terrain is
+ * drawn at 1/8 scale, so that ratio matches too. */
+#define JOIN_BITS 16
+#define CELL 16            /* 16.16 >> 16: cells of one native pixel */
+#define JOIN_MIN 16384
+static int same_depth(int32_t a, int32_t b) {
+    if (a < b) { int32_t t = a; a = b; b = t; }
+    if (b <= 0) return 0;
+    double q = (double)a / b;
+    return q < 1.03 || fabs(q / 8 - 1) < 0.05;
+}
+#define JOIN_BIG 98304     /* 1.5 native pixels */
+static struct { int32_t x, y, unit; uint32_t inst, gen; int big; } joint[1u << JOIN_BITS];
+static struct { int32_t x, y, tx, ty; uint32_t inst, gen; } moved[1u << JOIN_BITS];
+static uint32_t join_gen = 1;
+void join_draw_area(int y) { static int area = -1; if (y != area) { area = y; join_gen++; } }
+
+static inline uint32_t join_hash(int32_t a, int32_t b) {
+    return ((uint32_t)a * 73856093u ^ (uint32_t)b * 19349663u) * 2654435761u >> (32 - JOIN_BITS);
+}
+
+static void join(int32_t *x, int32_t *y, uint32_t inst, int32_t unit, int big) {
+    uint32_t m = join_hash(*x, *y);
+    for (int p = 0; p < 16 && moved[m].gen == join_gen; p++, m = (m + 1) & ((1u << JOIN_BITS) - 1))
+        if (moved[m].x == *x && moved[m].y == *y && moved[m].inst == inst) { *x = moved[m].tx; *y = moved[m].ty; return; }
+    int near = unit < JOIN_MIN ? JOIN_MIN : unit > 65536 ? 65536 : unit;
+    int reach = big ? JOIN_BIG : near;
+    int64_t best = INT64_MAX;
+    int32_t bx = *x, by = *y;
+    for (int32_t cx = (*x - reach) >> CELL; cx <= (*x + reach) >> CELL; cx++)
+        for (int32_t cy = (*y - reach) >> CELL; cy <= (*y + reach) >> CELL; cy++) {
+            uint32_t h = join_hash(cx, cy);
+            for (int p = 0; p < 32 && joint[h].gen == join_gen; p++, h = (h + 1) & ((1u << JOIN_BITS) - 1)) {
+                if (joint[h].inst == inst || !same_depth(joint[h].unit, unit)) continue;
+                int64_t ex = (int64_t)joint[h].x - *x, ey = (int64_t)joint[h].y - *y, d = ex * ex + ey * ey;
+                int64_t r = joint[h].big ? reach : near;
+                if (d <= r * r && d < best) { best = d; bx = joint[h].x; by = joint[h].y; }
+            }
+        }
+    if (moved[m].gen != join_gen) { moved[m].gen = join_gen; moved[m].inst = inst; moved[m].x = *x; moved[m].y = *y; moved[m].tx = bx; moved[m].ty = by; }
+    if (best != INT64_MAX) { *x = bx; *y = by; return; }
+    uint32_t h = join_hash(*x >> CELL, *y >> CELL);
+    for (int p = 0; p < 32; p++, h = (h + 1) & ((1u << JOIN_BITS) - 1))
+        if (joint[h].gen != join_gen) { joint[h].gen = join_gen; joint[h].x = *x; joint[h].y = *y; joint[h].inst = inst; joint[h].unit = unit; joint[h].big = big; return; }
+}
+
+int interp_position(uint32_t word, uint32_t tag, int big, int32_t *x, int32_t *y) {
+    if (!gte_precise_xy(word, tag, x, y)) return 0;
+    const Proj *p = &ring[(tag - 1) & RING_MASK];
+    join(x, y, p->inst, p->unit, big);
+    return 1;
 }
 
 /* Per picture: the vertices of every instance drawn, by key (copies of one
@@ -142,11 +202,11 @@ static uint32_t match_instance(uint32_t idx) {
     return match;
 }
 
-int interp_vertex(uint32_t word, int scale, float *dx, float *dy) {
+int interp_vertex(uint32_t word, uint32_t tag, int scale, float *dx, float *dy) {
     st_all++;
-    uint32_t h = (word * 2654435761u) >> (32 - MAP_BITS);
-    if (wmap[h].word != word || list_gen - wmap[h].gen > 4 || wmap[h].idx == AMBIG || n_proj - wmap[h].idx > RING_MASK) return 0;
-    uint32_t idx = wmap[h].idx;
+    int32_t ex, ey;
+    if (!interp_exact(word, tag, &ex, &ey)) return 0;
+    uint32_t idx = tag - 1;
     st_key++;
     uint32_t match = match_instance(idx);
     if (!match) return 0;
@@ -168,24 +228,25 @@ int interp_vertex(uint32_t word, int scale, float *dx, float *dy) {
     return 1;
 }
 
-/* offsets given to screen words in the picture being drawn */
-#define WORD_BITS 15
-static struct { uint32_t word, gen; float dx, dy; } words[1u << WORD_BITS];
+/* offsets given to positions (joined ones: interp_position) in the picture being drawn */
+#define POS_BITS 15
+static struct { int32_t x, y; uint32_t gen; float dx, dy; } offs[1u << POS_BITS];
+static inline uint32_t pos_hash(int32_t x, int32_t y) { return ((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u) * 2654435761u >> (32 - POS_BITS); }
 
-int interp_word(uint32_t word, float *dx, float *dy) {
-    uint32_t i = (word * 2654435761u) >> (32 - WORD_BITS);
-    for (int probe = 0; probe < 8; probe++, i = (i + 1) & ((1u << WORD_BITS) - 1)) {
-        if (words[i].gen != gen_of[cur]) return 0;
-        if (words[i].word == word) { *dx = words[i].dx; *dy = words[i].dy; return 1; }
+int interp_known(int32_t x, int32_t y, float *dx, float *dy) {
+    uint32_t i = pos_hash(x, y);
+    for (int probe = 0; probe < 8; probe++, i = (i + 1) & ((1u << POS_BITS) - 1)) {
+        if (offs[i].gen != gen_of[cur]) return 0;
+        if (offs[i].x == x && offs[i].y == y) { *dx = offs[i].dx; *dy = offs[i].dy; return 1; }
     }
     return 0;
 }
 
-void interp_word_set(uint32_t word, float dx, float dy) {
-    uint32_t i = (word * 2654435761u) >> (32 - WORD_BITS);
-    for (int probe = 0; probe < 8; probe++, i = (i + 1) & ((1u << WORD_BITS) - 1))
-        if (words[i].gen != gen_of[cur] || words[i].word == word) {
-            words[i].word = word; words[i].gen = gen_of[cur]; words[i].dx = dx; words[i].dy = dy;
+void interp_known_set(int32_t x, int32_t y, float dx, float dy) {
+    uint32_t i = pos_hash(x, y);
+    for (int probe = 0; probe < 8; probe++, i = (i + 1) & ((1u << POS_BITS) - 1))
+        if (offs[i].gen != gen_of[cur] || (offs[i].x == x && offs[i].y == y)) {
+            offs[i].x = x; offs[i].y = y; offs[i].gen = gen_of[cur]; offs[i].dx = dx; offs[i].dy = dy;
             return;
         }
 }

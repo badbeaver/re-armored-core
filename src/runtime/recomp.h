@@ -22,6 +22,7 @@ typedef struct Cpu {
     uint32_t cop0[32];   /* system control coprocessor */
     uint32_t gte_d[32];  /* GTE data registers */
     uint32_t gte_c[32];  /* GTE control registers */
+    uint32_t t[32];      /* tags of r[]: see "tags" below */
     uint64_t cycles;     /* instructions executed (approximate CPU time) */
     uint64_t next_event; /* cycles value at which recomp_event must run */
 } Cpu;
@@ -108,6 +109,25 @@ static inline void mem_w8(uint32_t a, uint32_t v) {
     if (p) *p = (uint8_t)v; else io_write(a, v & 0xFF, 1);
 }
 
+/* Tags: which GTE projection a screen-coordinate word came from (interp.c). The GTE
+ * numbers every vertex it projects; generated code moves the number along with the
+ * word through registers, RAM and the scratchpad, so the renderer knows exactly
+ * which vertex each word of a polygon is. Only word loads, word stores and moves
+ * carry tags: any other write leaves an old tag behind, which is harmless because a
+ * tag counts only while the word still equals the one projected. */
+extern uint32_t rc_tag_ram[PSX_RAM_SIZE / 4], rc_tag_scratch[PSX_SCRATCH_SIZE / 4];
+static inline uint32_t rc_tag(uint32_t a) {
+    uint32_t p = a & 0x1FFFFFFFu;
+    if (p < 0x800000u) return rc_tag_ram[(p & (PSX_RAM_SIZE - 1)) >> 2];
+    if ((p & ~(PSX_SCRATCH_SIZE - 1)) == PSX_SCRATCH_BASE) return rc_tag_scratch[(p & (PSX_SCRATCH_SIZE - 1)) >> 2];
+    return 0;
+}
+static inline void rc_tag_set(uint32_t a, uint32_t tag) {
+    uint32_t p = a & 0x1FFFFFFFu;
+    if (p < 0x800000u) rc_tag_ram[(p & (PSX_RAM_SIZE - 1)) >> 2] = tag;
+    else if ((p & ~(PSX_SCRATCH_SIZE - 1)) == PSX_SCRATCH_BASE) rc_tag_scratch[(p & (PSX_SCRATCH_SIZE - 1)) >> 2] = tag;
+}
+
 /* Unaligned word access (lwl/lwr/swl/swr), little-endian R3000 semantics. */
 #ifdef RC_WATCH
 /* Watch build: report stores (diag.c) with the recompiled function's name,
@@ -167,6 +187,8 @@ void cop0_rfe(Cpu *c);
 uint32_t gte_mfc2(Cpu *c, int reg);
 uint32_t gte_cfc2(Cpu *c, int reg);
 void gte_mtc2(Cpu *c, int reg, uint32_t v);
+void gte_mtc2t(Cpu *c, int reg, uint32_t v, uint32_t tag);   /* SXY registers (12-15) */
+uint32_t gte_tag(Cpu *c, int reg);                             /* their tags */
 void gte_lwc2(Cpu *c, int reg, uint32_t addr);
 void gte_ctc2(Cpu *c, int reg, uint32_t v);
 void gte_cmd(Cpu *c, uint32_t op);

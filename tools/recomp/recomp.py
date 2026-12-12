@@ -183,6 +183,8 @@ def simple(pc: int, w: int, st: Stats) -> str:
                     f"c->lo = (uint32_t)p; c->hi = (uint32_t)(p >> 32); }}")
         if fn == 26: return f"cpu_div(c, {R(rs)}, {R(rt)});"
         if fn == 27: return f"cpu_divu(c, {R(rs)}, {R(rt)});"
+        if fn in (32, 33, 37) and rd and (rs == 0) != (rt == 0):   # a move: the tag goes along
+            return f"r[{rd}] = r[{rs or rt}]; c->t[{rd}] = c->t[{rs or rt}];"
         if fn in (32, 33): return setr(rd, f"{R(rs)} + {R(rt)}")  # add: overflow trap ignored
         if fn in (34, 35): return setr(rd, f"{R(rs)} - {R(rt)}")
         if fn == 36: return setr(rd, f"{R(rs)} & {R(rt)}")
@@ -204,9 +206,11 @@ def simple(pc: int, w: int, st: Stats) -> str:
         if rs == 16 and fn == 16: return "cop0_rfe(c);"
     elif op == 18:  # COP2 (GTE)
         if w & (1 << 25): return f"gte_cmd(c, 0x{w & 0x1FFFFFF:X}u);"
-        if rs == 0: return setr(rt, f"gte_mfc2(c, {rd})")
+        if rs == 0: return setr(rt, f"gte_mfc2(c, {rd})") + (f" c->t[{rt}] = gte_tag(c, {rd});" if rt and 12 <= rd <= 15 else "")
         if rs == 2: return setr(rt, f"gte_cfc2(c, {rd})")
-        if rs == 4: return f"gte_mtc2(c, {rd}, {R(rt)});"
+        if rs == 4:
+            if 12 <= rd <= 15: return f"gte_mtc2t(c, {rd}, {R(rt)}, c->t[{rt}]);"
+            return f"gte_mtc2(c, {rd}, {R(rt)});"
         if rs == 6: return f"gte_ctc2(c, {rd}, {R(rt)});"
     elif op in (32, 33, 35, 36, 37):
         read = {32: "mem_r8", 33: "mem_r16", 35: "mem_r32", 36: "mem_r8", 37: "mem_r16"}[op]
@@ -214,16 +218,24 @@ def simple(pc: int, w: int, st: Stats) -> str:
             return f"(void){read}({addr});"
         if op == 32: return f"r[{rt}] = (uint32_t)(int32_t)(int8_t)mem_r8({addr});"
         if op == 33: return f"r[{rt}] = (uint32_t)(int32_t)(int16_t)mem_r16({addr});"
+        if op == 35: return f"{{ uint32_t a = {addr}; r[{rt}] = mem_r32(a); c->t[{rt}] = rc_tag(a); }}"
         return f"r[{rt}] = {read}({addr});"
-    elif op == 34: return setr(rt, f"mem_lwl({addr}, {R(rt)})")
-    elif op == 38: return setr(rt, f"mem_lwr({addr}, {R(rt)})")
+    elif op in (34, 38):   # an aligned one moves the whole word
+        name, whole = ("mem_lwl", 3) if op == 34 else ("mem_lwr", 0)
+        return "" if rt == 0 else (f"{{ uint32_t a = {addr}; r[{rt}] = {name}(a, {R(rt)}); "
+                                   f"if ((a & 3) == {whole}) c->t[{rt}] = rc_tag(a); }}")
     elif op == 40: return f"mem_w8({addr}, {R(rt)});"
     elif op == 41: return f"mem_w16({addr}, {R(rt)});"
-    elif op == 42: return f"mem_swl({addr}, {R(rt)});"
-    elif op == 43: return f"mem_w32({addr}, {R(rt)});"
-    elif op == 46: return f"mem_swr({addr}, {R(rt)});"
+    elif op in (42, 46):
+        name, whole = ("mem_swl", 3) if op == 42 else ("mem_swr", 0)
+        return f"{{ uint32_t a = {addr}; {name}(a, {R(rt)}); if ((a & 3) == {whole}) rc_tag_set(a, c->t[{rt}]); }}"
+    elif op == 43:
+        if rt == 0: return f"mem_w32({addr}, 0u);"
+        return f"{{ uint32_t a = {addr}; mem_w32(a, r[{rt}]); rc_tag_set(a, c->t[{rt}]); }}"
     elif op == 50: return f"gte_lwc2(c, {rt}, {addr});"
-    elif op == 58: return f"mem_w32({addr}, gte_mfc2(c, {rt}));"
+    elif op == 58:
+        if 12 <= rt <= 15: return f"{{ uint32_t a = {addr}; mem_w32(a, gte_mfc2(c, {rt})); rc_tag_set(a, gte_tag(c, {rt})); }}"
+        return f"mem_w32({addr}, gte_mfc2(c, {rt}));"
     st.invalid += 1
     return f"recomp_invalid(c, {u32(pc)}, {u32(w)});"
 

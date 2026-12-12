@@ -42,6 +42,7 @@ tools\build.cmd debug
 ```
 
 Use `tools\build.cmd release` and `build\clang-cl\Release\acrecomp.exe` for full speed.
+`tools\build.cmd dev` makes the same build in `build\clang-cl-dev`, so it works while the game runs.
 
 Options: `--headless` (no window), `--frames N` (stop after N frames), `--dump FILE.bmp`
 (save the last frame), `--shots N` (with `--dump`, also save every Nth frame),
@@ -116,9 +117,11 @@ Graphics (`[graphics]` in the ini):
 - `full_detail` (default on): the original swaps objects that are far from the camera
   (enemy ACs, for one) for cut-down models with fewer parts; this keeps the detailed
   models at any distance.
-- `subpixel` (default on, above 1x): the GTE records the exact position behind each
-  screen coordinate it computes; polygons and the game's back-face test use it, so
-  geometry wobbles less and tiny distant triangles aren't culled by rounding.
+- `subpixel` (default on, above 1x): the exact position of each vertex the GTE computes is
+  carried along with it through the game's code to the renderer. Polygons and the game's
+  back-face test use it, so geometry wobbles less, tiny distant triangles aren't culled by
+  rounding, and pieces of terrain that should touch are drawn touching. (`AC_GAPS=1` in
+  the environment shows the gaps that are left in magenta.)
 - `double_sided` (default on): distant models (ACs, MTs, props the game counts as far
   away; not terrain) are drawn two-sided, so thin one-sided plates don't open
   flickering holes as they turn. Near models stay one-sided: the PS1 has no depth

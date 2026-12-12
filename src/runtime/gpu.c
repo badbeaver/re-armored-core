@@ -48,7 +48,8 @@ static struct {
 } g;
 
 /* command FIFO for multi-word GP0 commands */
-static uint32_t cmd[64];
+static uint32_t cmd[64], cmd_tag[64];
+uint32_t g_gp0_tag;
 static int cmd_len, cmd_need;
 static int polyline; /* collecting a polyline */
 
@@ -456,6 +457,17 @@ static void polygon(void) {
     int n = quad ? 4 : 3;
     Prim p = {shaded, textured, op & 1, op & 2, g.semi, 0, 0, 0, 0, 0};
     Vtx v[4];
+    int exact[4] = {0}, big = 0;
+    if (hv || use_gl) {   /* large on screen: terrain, walls (see interp_position) */
+        int x0 = 1 << 20, x1 = -x0, y0 = x0, y1 = -x0;
+        for (int k = 0; k < n; k++) {
+            Vtx t = vtx_xy(cmd[1 + k * (1 + !!shaded + !!textured)]);
+            if (t.x < x0) x0 = t.x; if (t.x > x1) x1 = t.x;
+            if (t.y < y0) y0 = t.y; if (t.y > y1) y1 = t.y;
+        }
+        big = x1 - x0 >= 24 || y1 - y0 >= 24;
+    }
+    int32_t pos[4][2];   /* exact positions (16.16, before the drawing offset) */
     int i = 0;
     uint32_t color = cmd[i++] & 0xFFFFFF;
     for (int k = 0; k < n; k++) {
@@ -463,11 +475,15 @@ static void polygon(void) {
         v[k] = vtx_xy(cmd[i]);
         if (hv || use_gl) {
             int32_t px, py;   /* 16.16, before the drawing offset */
-            if (gte_precise_xy(cmd[i], &px, &py)) {
+            if (interp_position(cmd[i], cmd_tag[i], big, &px, &py)) {
+                exact[k] = 1; pos[k][0] = px; pos[k][1] = py;
                 v[k].hx = (int)(((int64_t)px * S + 0x8000) >> 16) + g.off_x * S;
                 v[k].hy = (int)(((int64_t)py * S + 0x8000) >> 16) + g.off_y * S;
                 v[k].fx = (float)((double)px * S / 65536.0) + (float)(g.off_x * S);
                 v[k].fy = (float)((double)py * S / 65536.0) + (float)(g.off_y * S);
+            } else if (g_interp_on && interp_exact(cmd[i], cmd_tag[i], &px, &py)) {   /* sub-pixel off */
+                exact[k] = 1;
+                pos[k][0] = (v[k].x - g.off_x) * 65536; pos[k][1] = (v[k].y - g.off_y) * 65536;
             }
         }
         i++;
@@ -486,31 +502,33 @@ static void polygon(void) {
     else if (g_interp_on && use_gl) {
         /* where each vertex was in the previous picture (vertices without a known
          * one move with the polygon's others) */
-        /* The offset belongs to the screen word: decided the first time a word is
-         * drawn in this picture and reused by every polygon sharing it, so
+        /* The offset belongs to the position: decided the first time a vertex is drawn
+         * there in this picture and reused by every polygon sharing it, so
          * neighbouring polygons keep meeting (no cracks). */
         int known = 0, got[4] = {0};
-        uint32_t words[4];
         float sx = 0, sy = 0;
         for (int k = 0; k < n; k++) {
-            words[k] = cmd[1 + (shaded ? k * (2 + (textured ? 1 : 0)) : k * (1 + (textured ? 1 : 0)))];
-            got[k] = interp_word(words[k], &v[k].dx, &v[k].dy);
-            if (!got[k]) {
-                got[k] = interp_vertex(words[k], S, &v[k].dx, &v[k].dy);
-                if (got[k]) interp_word_set(words[k], v[k].dx, v[k].dy);
-            }
+            if (!exact[k]) continue;
+            int c = 1 + k * (1 + !!shaded + !!textured);
+            float kx, ky;
+            int known_pos = interp_known(pos[k][0], pos[k][1], &kx, &ky);
+            got[k] = interp_vertex(cmd[c], cmd_tag[c], S, &v[k].dx, &v[k].dy);
+            /* not if it clearly moves another way: two objects that only meet on screen */
+            if (known_pos && (!got[k] || fabsf(kx - v[k].dx) + fabsf(ky - v[k].dy) <= 2.0f * S)) {
+                v[k].dx = kx; v[k].dy = ky; got[k] = 1;
+            } else if (got[k] && !known_pos)
+                interp_known_set(pos[k][0], pos[k][1], v[k].dx, v[k].dy);
             if (got[k]) { known++; sx += v[k].dx; sy += v[k].dy; }
         }
         if (known < n - 1) {
-            /* 2D (HUD, sprites): a corner can land on a projected vertex's word by
-             * chance; 3D polygons have all corners projected (all but one, at most) */
+            /* 2D, or new in this picture: stays */
             for (int k = 0; k < n; k++) v[k].dx = v[k].dy = 0;
             known = 0;
         } else
             for (int k = 0; k < n; k++)
                 if (!got[k]) {   /* moves with the polygon's other vertices */
                     v[k].dx = sx / known; v[k].dy = sy / known;
-                    interp_word_set(words[k], v[k].dx, v[k].dy);
+                    if (exact[k]) interp_known_set(pos[k][0], pos[k][1], v[k].dx, v[k].dy);
                 }
         static int dbg = -1;   /* AC_INTERP_DEBUG=1: polygons with no known vertex in magenta */
         if (dbg < 0) dbg = getenv("AC_INTERP_DEBUG") != NULL;
@@ -596,6 +614,9 @@ static void fill(void) {
     uint16_t c = rgb15(cmd[0] & 255, (cmd[0] >> 8) & 255, (cmd[0] >> 16) & 255);
     int x0 = cmd[1] & 0x3F0, y0 = (cmd[1] >> 16) & 0x1FF;
     int w = ((cmd[2] & 0x3FF) + 15) & ~15, h = (cmd[2] >> 16) & 0x1FF;
+    static int gaps = -1;   /* AC_GAPS=1: missions start from magenta, so gaps between polygons show */
+    if (gaps < 0) gaps = getenv("AC_GAPS") != NULL;
+    if (gaps && aim_in_mission() && w >= 320 && h >= 200) c = 0x7C1F;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) *pix(x0 + x, y0 + y) = c;
     if (use_gl) { glr_dirty(x0, y0, x0 + w - 1, y0 + h - 1); glr_fill(x0, y0, w, h, c); }
@@ -702,7 +723,7 @@ static void exec(void) {
         g.tw_mask_x = cmd[0] & 31; g.tw_mask_y = (cmd[0] >> 5) & 31;
         g.tw_off_x = (cmd[0] >> 10) & 31; g.tw_off_y = (cmd[0] >> 15) & 31;
         break;
-    case 0xE3: g.da_x1 = cmd[0] & 1023; g.da_y1 = (cmd[0] >> 10) & 511; g_draw_area[0] = g.da_x1; g_draw_area[1] = g.da_y1; if (use_gl) interp_draw_area(g.da_y1); break;
+    case 0xE3: g.da_x1 = cmd[0] & 1023; g.da_y1 = (cmd[0] >> 10) & 511; g_draw_area[0] = g.da_x1; g_draw_area[1] = g.da_y1; join_draw_area(g.da_y1); if (use_gl) interp_draw_area(g.da_y1); break;
     case 0xE4: g.da_x2 = cmd[0] & 1023; g.da_y2 = (cmd[0] >> 10) & 511; g_draw_area[2] = g.da_x2; g_draw_area[3] = g.da_y2; break;
     case 0xE5: g.off_x = sx11(cmd[0]); g.off_y = sx11(cmd[0] >> 11); break;
     case 0xE6: g.mask_set = cmd[0] & 1; g.mask_check = (cmd[0] >> 1) & 1; break;
@@ -763,6 +784,7 @@ void gpu_gp0(uint32_t w) {
             return;
         }
     }
+    cmd_tag[cmd_len] = g_gp0_tag;
     cmd[cmd_len++] = w;
     if (cmd_len >= cmd_need) { exec(); cmd_len = 0; }
 }
