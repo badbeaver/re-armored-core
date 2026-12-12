@@ -70,6 +70,7 @@ opens the settings overlay at FRAME on tab 0-4 (-1: just the game picture), save
 (headless runs default to 0),
 `--skip-intros 0|1` overrides `skip_intros` (headless runs default to 0, since test scripts
 are timed for the full intro),
+`--language NAME` overrides `language` (headless runs default to `ask`),
 `--widescreen` turns on the 16:9 hack, and `--full-detail 0` gives the original distant models.
 
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
@@ -158,7 +159,10 @@ Esc). Gamepad controls are the same everywhere. Older settings files get the
 `[menu_keys]` defaults added on first start.
 
 Hold Tab to fast-forward. The game pauses while its window is minimised or in the
-background (`pause_unfocused = false` in the ini to turn that off). The game boots from the
+background (`pause_unfocused = false` in the ini to turn that off). Choose the
+game's language with `language = english` (or `french`, `german`, `italian`, `spanish`) under
+`[options]`, or on the General tab, and the language menu at the start is skipped; the default,
+`ask`, shows it. The game boots from the
 language menu straight to the title screen, skipping the Sony and From Software logos and the
 opening movie (`skip_intros = false` under `[options]`, or the General tab, brings them back). `hide_logo_shadow = true` (under
 `[options]`) hides the offset copy the game draws behind the Raven's Nest logo when

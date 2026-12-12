@@ -37,6 +37,8 @@ void memcard_init(const char *dir);
 void host_audio_close(void);
 
 extern int g_headless, g_frame_limit, g_trace;
+extern int g_language;
+int language_from_name(const char *name);
 extern int g_render_scale, g_widescreen, g_full_detail, g_subpixel, g_double_sided, g_gpu_renderer, g_antialias, g_skip_intros, g_interp;
 void host_video_init(void);
 void gpu_set_scale(int scale);
@@ -52,7 +54,7 @@ int host_add_aim(const char *spec);
 
 int main(int argc, char **argv) {
     const char *exe = NULL, *cue = NULL, *saves_dir = "saves", *config = "acrecomp.ini";
-    int smoke = 0, cli_scale = 0, cli_widescreen = -1, cli_detail = -1, cli_subpixel = -1, cli_double = -1, cli_renderer = -1, cli_aa = -1, cli_skip = -1, cli_smooth = -1;
+    int smoke = 0, cli_scale = 0, cli_widescreen = -1, cli_detail = -1, cli_subpixel = -1, cli_double = -1, cli_renderer = -1, cli_aa = -1, cli_skip = -1, cli_lang = -2, cli_smooth = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--smoke")) smoke = 1;
         else if (!strcmp(argv[i], "--boot") && i + 1 < argc) exe = argv[++i];
@@ -84,6 +86,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--subpixel") && i + 1 < argc) cli_subpixel = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--double-sided") && i + 1 < argc) cli_double = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--skip-intros") && i + 1 < argc) cli_skip = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--language") && i + 1 < argc) cli_lang = language_from_name(argv[++i]);
         else if (!strcmp(argv[i], "--antialias") && i + 1 < argc) cli_aa = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--smooth-motion") && i + 1 < argc) cli_smooth = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--renderer") && i + 1 < argc) { i++; cli_renderer = !strcmp(argv[i], "gpu"); }
@@ -118,6 +121,7 @@ int main(int argc, char **argv) {
         if (cli_aa >= 0) g_antialias = cli_aa;
         if (cli_smooth >= 0) g_interp = cli_smooth;
         else if (g_headless) g_interp = 0;        /* tests compare the game's own pictures */
+        if (cli_lang > -2) g_language = cli_lang;
         if (cli_skip >= 0) g_skip_intros = cli_skip;
         else if (g_headless) g_skip_intros = 0;   /* test scripts are timed for the full intro */
         /* the window (and OpenGL); headless runs only need it to draw above 1x on the graphics card */

@@ -62,6 +62,18 @@ music ov208 8004E0EC
 #      are left alone.
 intro ov205 800A1E54
 
+# language: with a language set in the options, aim.c answers the boot's language menu
+#      (a loop in ov205 80099A08, run once after boot: r19 = the line, cross stores it
+#      at 8003A28B and loads that language's MS\M_TIM_xx.T and MIS_xx.T). langmenu:
+#      that function starts. langpad: the pad read (a0 = 1), whose result the menu
+#      checks; langmask: SetDispMask, kept off for the menu; langbeep: the sound
+#      effect player (volumes on the stack). The last three act on the menu's own
+#      calls only (by return address).
+langmenu ov205 80099A08
+langpad main 80016CA8 exit
+langmask main 8002C390
+langbeep main 80021544
+
 # hud: draws the cockpit HUD (energy, compass, timer, radar, weapons), with entry
 #      and exit hooks: wshud.c reads the packets it wrote (from the allocator whose
 #      pointer is at GLOBAL) so widescreen can keep their proportions.

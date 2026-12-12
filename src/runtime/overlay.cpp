@@ -261,8 +261,15 @@ static void tab_gamepad(void) {
 
 static void tab_general(void) {
     checkbox("Pause when the window is in the background", "options", "pause_unfocused", true, nullptr);
+    static const char *const lang_names[] = {"Ask at every start", "English", "Fran\xC3\xA7" "ais", "Deutsch", "Italiano", "Espa\xC3\xB1ol"};
+    static const char *const lang_keys[] = {"ask", "english", "french", "german", "italian", "spanish"};
+    const char *lang_now = input_ini_get("options", "language", "ask");
+    int lang = 0;
+    for (int i = 1; i < 6; i++) if (!SDL_strcasecmp(lang_now, lang_keys[i])) lang = i;
+    if (ImGui::Combo("Game language", &lang, lang_names, 6)) set_and_reload("options", "language", lang_keys[lang]);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("With a language chosen, the language menu at the start is skipped.\nTakes effect at the next start.");
     checkbox("Skip intros", "options", "skip_intros", true,
-             "After the language menu, go straight to the title screen\n(no Sony and From Software logos, no opening movie).\nTakes effect at the next start.");
+             "After the piracy notice and the language menu, go straight to the title screen\n(no Sony and From Software logos, no opening movie).\nTakes effect at the next start.");
     ImGui::Spacing();
     ImGui::TextDisabled("Settings file: %s", input_ini_path());
     ImGui::TextDisabled("Delete it to get the defaults back.");

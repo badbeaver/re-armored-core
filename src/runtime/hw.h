@@ -127,6 +127,8 @@ extern int g_hide_logo_shadow;
 extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen;
 extern int g_ws_now;
 extern int g_gpu_renderer;     /* 1: draw the hi-res picture on the graphics card (glr.c) */
+extern int g_language;         /* language menu answer: 0-4 (english french german italian spanish), -1: ask */
+int language_from_name(const char *name);   /* -1: ask */
 extern int g_skip_intros;      /* boot straight to the title screen (after the language menu) */
 extern int g_antialias;        /* MSAA samples for the graphics card's picture (0: off) */
 extern int g_gl_frame;         /* set by gpu_vblank: this frame is in the graphics card's copy */

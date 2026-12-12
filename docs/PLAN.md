@@ -48,9 +48,15 @@
   and back is the right mouse button. Menus should get their own bindings (arrows and
   WASD to move, Enter/Space to confirm, Esc/Backspace to go back) while a mission's
   controls stay as they are.
-- [ ] Language option in the settings (ini and overlay): with a language chosen, the
-  language select at boot is skipped and that language used (with skip_intros, boot
-  goes straight to the title screen in it)
+- [x] Language option (`language` under `[options]`, General tab, `--language`): with a
+  language chosen, the language menu at boot is skipped. The menu is a loop inside ov205
+  80099A08, run once after boot (flag 8003A28C); it stores the line at 8003A28B (0-4:
+  English, French, German, Italian, Spanish; the Spanish files are named RU) and loads
+  MS\M_TIM_xx.T and MIS_xx.T. The langmenu/langpad/langmask/langbeep hooks answer its
+  first pad read with cross on the chosen line, with the screen kept off and the beep
+  muted, so the game's own code does the rest. Checked: all five set the same byte and
+  show the same text as choosing by hand; nothing flashes between the piracy notice
+  and the title. (Left alone for 1500 frames, the menu picks English by itself.)
 - [x] Final project: smoother motion than the original. The PAL game shows 50 frames/s
   but draws a new picture only every 2-3 frames (about 20 Hz); with `smooth_motion` the
   frames in between show the 3D part of the way to its next position (GPU renderer above

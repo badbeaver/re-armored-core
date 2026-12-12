@@ -49,6 +49,9 @@ void aim_vblank(void) {
     if (pend_pitch < -1536) pend_pitch = -1536;
 }
 
+/* language: the answer given to the boot's language menu (see config/hooks.txt) */
+static int lang_armed;               /* the menu is about to run (or running) and gets an answer */
+
 static int take(float *p) {
     int d = (int)*p;          /* whole units; the fraction carries over */
     *p -= (float)d;
@@ -97,6 +100,20 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         if (!seen++ && g_skip_intros && c->r[4] == 0) c->r[4] = 1;
         break;
     }
+    case HOOK_LANGMENU: {
+        static int seen;
+        if (!seen++ && g_language >= 0) lang_armed = 1;
+        break;
+    }
+    case HOOK_LANGMASK:   /* keep the screen off while the menu is answered */
+        if (lang_armed && c->r[31] == 0x80099C24u) c->r[4] = 0;
+        break;
+    case HOOK_LANGBEEP:   /* its confirm sound: volume 0 */
+        if (lang_armed && c->r[31] == 0x80099E08u) {
+            mem_w32(c->r[29] + 0x14, 0); mem_w32(c->r[29] + 0x18, 0);
+            lang_armed = 0;
+        }
+        break;
     case HOOK_MUSIC: {
         /* PAL fix for the music restart deadline (see config/hooks.txt) */
         static uint32_t seen;
@@ -125,6 +142,9 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
 }
 
 void rc_hook_exit(Cpu *c, int id) {
-    (void)c;
+    if (id == HOOK_LANGPAD && lang_armed && c->r[31] == 0x80099D1Cu) {
+        c->r[19] = (uint32_t)g_language;   /* the line chosen */
+        c->r[2] = 0x40;                    /* cross */
+    }
     if (id == HOOK_HUD || id == HOOK_HUDMSG) wshud_end();
 }
