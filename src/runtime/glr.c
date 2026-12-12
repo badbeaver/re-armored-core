@@ -43,6 +43,10 @@ extern uint16_t vram[512][1024];
     X(void, StencilOp, (GLenum, GLenum, GLenum)) \
     X(void, StencilMask, (GLuint)) \
     X(void, ClearStencil, (GLint)) \
+    X(void, ClearDepth, (GLdouble)) \
+    X(void, DepthFunc, (GLenum)) \
+    X(void, DepthMask, (GLboolean)) \
+    X(void, ColorMask, (GLboolean, GLboolean, GLboolean, GLboolean)) \
     X(void, BlendEquation, (GLenum)) \
     X(void, BlendColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
     X(void, GenTextures, (GLsizei, GLuint *)) \
@@ -128,7 +132,7 @@ static int shot_w, shot_h;
 static GLuint cpu_tex;          /* software renderer's frames */
 static int cpu_w, cpu_h;
 static GLuint draw_prog, show_prog, vao, vbo;
-static GLint u_draw_size, u_draw_pass, u_show_rect, u_show_src, u_show_smooth;
+static GLint u_draw_size, u_draw_pass, u_draw_bias, u_show_rect, u_show_src, u_show_smooth;
 static GLuint draw_fbo(void) { return samples > 1 ? ms_fbo : hi_fbo; }
 static GLuint itp_tex, itp_fbo, itp_rb, itp_ms_fbo;   /* interpolated picture (and its MSAA target) */
 static int itp_w, itp_h, itp_samples, show_itp;
@@ -158,6 +162,7 @@ typedef struct {
     uint32_t tex, clut, win, flags;
     float q;
     uint32_t lim;
+    float iz;                    /* machines: 1 / depth (pixels per unit * 65536); else 0 */
 } GV;
 
 enum { F_TEXTURED = 1, F_RAW = 2, F_SPRITE = 4, F_FLIPX = 8, F_FLIPY = 16, F_DIRECT = 32, F_SHADED = 64, F_PERSP = 128,
@@ -167,12 +172,12 @@ static const char *DRAW_VS =
     "#version 330 core\n"
     "layout(location=0) in vec2 a_pos; layout(location=1) in vec2 a_uv; layout(location=2) in vec4 a_col;\n"
     "layout(location=3) in uvec4 a_info; layout(location=4) in float a_q; layout(location=5) in uint a_lim;\n"
-    "layout(location=6) in vec4 a_clip;   /* frame interpolation only (glr_interp) */\n"
-    "uniform vec2 u_size;\n"
+    "layout(location=7) in float a_iz; layout(location=6) in vec4 a_clip;   /* frame interpolation only (glr_interp) */\n"
+    "uniform vec2 u_size; uniform float u_bias;\n"
     "noperspective out vec2 v_uv; noperspective out vec3 v_col; flat out uvec4 v_info; flat out vec3 v_flat;\n"
     "noperspective out float v_q; flat out uint v_lim;\n"
     "void main() {\n"
-    "  gl_Position = vec4(a_pos / u_size * 2.0 - 1.0, 0.0, 1.0);\n"
+    "  gl_Position = vec4(a_pos / u_size * 2.0 - 1.0, a_iz * u_bias / 140000.0 * 2.0 - 1.0, 1.0);\n"
     "  v_uv = a_uv; v_col = a_col.rgb * 255.0; v_flat = a_col.rgb * 255.0; v_info = a_info; v_q = a_q; v_lim = a_lim;\n"
     "  for (int i = 0; i < 4; i++) gl_ClipDistance[i] = a_clip[i];\n"
     "}\n";
@@ -353,9 +358,9 @@ static void make_ms_target(GLuint *rb, GLuint *fbo, int w, int h, int n) {
     if (GL(CheckFramebufferStatus)(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "[gl] %dx MSAA target %dx%d incomplete\n", n, w, h);
 }
 
-/* A stencil buffer for a target (the bound framebuffer). */
+/* A stencil and depth buffer for a target (the bound framebuffer). */
 static void add_stencil(GLuint *rb, int w, int h, int n) {
-    static const GLenum kinds[2][2] = {{GL_STENCIL_INDEX8, GL_STENCIL_ATTACHMENT}, {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL_ATTACHMENT}};
+    static const GLenum kinds[2][2] = {{GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL_ATTACHMENT}, {GL_STENCIL_INDEX8, GL_STENCIL_ATTACHMENT}};
     for (int k = 0; k < 2; k++) {
         if (*rb) GL(DeleteRenderbuffers)(1, rb);
         GL(GenRenderbuffers)(1, rb);
@@ -381,6 +386,7 @@ int glr_init(SDL_Window *win) {
     if (!draw_prog || !show_prog) return 0;
     u_draw_size = GL(GetUniformLocation)(draw_prog, "u_size");
     u_draw_pass = GL(GetUniformLocation)(draw_prog, "u_pass");
+    u_draw_bias = GL(GetUniformLocation)(draw_prog, "u_bias");
     u_show_rect = GL(GetUniformLocation)(show_prog, "u_rect");
     u_show_src = GL(GetUniformLocation)(show_prog, "u_src");
     u_show_smooth = GL(GetUniformLocation)(show_prog, "u_smooth");
@@ -399,6 +405,8 @@ int glr_init(SDL_Window *win) {
     GL(VertexAttribIPointer)(3, 4, GL_UNSIGNED_INT, sizeof(GV), (void *)offsetof(GV, tex));
     GL(VertexAttribPointer)(4, 1, GL_FLOAT, GL_FALSE, sizeof(GV), (void *)offsetof(GV, q));
     GL(VertexAttribIPointer)(5, 1, GL_UNSIGNED_INT, sizeof(GV), (void *)offsetof(GV, lim));
+    GL(VertexAttribPointer)(7, 1, GL_FLOAT, GL_FALSE, sizeof(GV), (void *)offsetof(GV, iz));
+    GL(EnableVertexAttribArray)(7);
     for (int i = 0; i < 6; i++) GL(EnableVertexAttribArray)(i);
 
     GL(GenTextures)(1, &nat_tex);
@@ -466,7 +474,7 @@ static void upload_dirty(void) {
 
 /* blend: 0 none, 1-4 PS1 semi-transparency mode 0-3; split: textured semi-
  * transparent (drawn as opaque texels, then blended texels) */
-typedef struct { int blend, split, x0, y0, x1, y1, seam; } State;
+typedef struct { int blend, split, x0, y0, x1, y1, seam, depth; } State;   /* depth: solid polygons of machines */
 static State cur, want;
 static GV *verts;
 static float *deltas;           /* per vertex: dx, dy, z (frame interpolation) */
@@ -545,7 +553,70 @@ static void clear_target(uint16_t c, int stencil) {
     GL(ClearColor)((float)((c & 31) << 3) / 255.0f, (float)(((c >> 5) & 31) << 3) / 255.0f, (float)(((c >> 10) & 31) << 3) / 255.0f, 1);
     GL(StencilMask)(0xFF);
     GL(ClearStencil)(stencil);
-    GL(Clear)(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    GL(ClearDepth)(0);
+    GL(Clear)(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+/* Depth between machine parts. The PS1 draws back to front, sorted by each polygon's average
+ * depth: where a small part sits on a large panel the two averages are almost the same, and
+ * the panel covered the part at some angles (the boosters on the player's back blinked out
+ * while looking up or down). So a solid polygon of a machine (interp_model) does not cover
+ * one that is clearly nearer (DEPTH_SLACK) at that pixel. The game's order still decides
+ * for everything closer together than that (markings on a plate), for scenery, and for
+ * see-through things; other solid polygons drawn over a machine reset the depth there.
+ * The slack is for testing only, so each polygon is drawn twice: colour, then its true depth;
+ * polygons that don't overlap go together. */
+#define DEPTH_SLACK 1.004f
+static int overlap(const GV *a, const GV *b) {
+    const GV *p[2] = {a, b};
+    for (int t = 0; t < 2; t++)          /* apart along the normal of some edge? */
+        for (int i = 0; i < 3; i++) {
+            const GV *e = &p[t][i], *f = &p[t][(i + 1) % 3], *g = &p[t][(i + 2) % 3];
+            float nx = f->y - e->y, ny = e->x - f->x, in = (g->x - e->x) * nx + (g->y - e->y) * ny;
+            int out = 1;
+            for (int k = 0; k < 3; k++) if (((p[!t][k].x - e->x) * nx + (p[!t][k].y - e->y) * ny) * in > 0) out = 0;
+            if (out) return 0;
+        }
+    return 1;
+}
+static void draw_machine(const GV *v, int first, int count) {
+    GL(DepthFunc)(GL_GEQUAL);
+    for (int i = first, end = first + count, next; i < end; i = next) {
+        for (next = i + 3; next < end && next < i + 3 * 64; next += 3) {
+            int hit = 0;
+            for (int k = i; k < next && !hit; k += 3) hit = overlap(v + next, v + k);
+            if (hit) break;
+        }
+        GL(Uniform1f)(u_draw_bias, DEPTH_SLACK);
+        GL(DepthMask)(0);
+        GL(DrawArrays)(GL_TRIANGLES, i, next - i);
+        GL(Uniform1f)(u_draw_bias, 1);
+        GL(DepthMask)(1);
+        GL(ColorMask)(0, 0, 0, 0);
+        GL(DrawArrays)(GL_TRIANGLES, i, next - i);
+        GL(ColorMask)(1, 1, 1, 1);
+    }
+}
+/* Draw vertices (v: the array in the buffer) with a state's blending and passes. */
+static void draw_part(const State *st, const GV *v, int first, int count) {
+    if (st->depth) {
+        GL(Uniform1i)(u_draw_pass, 0);
+        set_blend(0);
+        GL(Enable)(GL_DEPTH_TEST);
+        draw_machine(v, first, count);
+        GL(Disable)(GL_DEPTH_TEST);
+        return;
+    }
+    if (!st->blend && g_model_depth) { GL(Enable)(GL_DEPTH_TEST); GL(DepthFunc)(GL_ALWAYS); }   /* resets the depth */
+    if (st->split) {
+        GL(Uniform1i)(u_draw_pass, 1);
+        set_blend(0);
+        GL(DrawArrays)(GL_TRIANGLES, first, count);
+        GL(Uniform1i)(u_draw_pass, 2);
+    } else GL(Uniform1i)(u_draw_pass, 0);
+    set_blend(st->blend);
+    GL(DrawArrays)(GL_TRIANGLES, first, count);
+    GL(Disable)(GL_DEPTH_TEST);
 }
 
 static void bind_hi(void) {
@@ -565,18 +636,7 @@ void glr_flush(void) {
     GL(Enable)(GL_SCISSOR_TEST);
     GL(Scissor)(cur.x0 * S, cur.y0 * S, (cur.x1 - cur.x0 + 1) * S, (cur.y1 - cur.y0 + 1) * S);
     set_stencil(&cur, 0);
-    if (cur.split) {
-        GL(Uniform1i)(u_draw_pass, 1);
-        set_blend(0);
-        GL(DrawArrays)(GL_TRIANGLES, 0, n_verts);
-        GL(Uniform1i)(u_draw_pass, 2);
-        set_blend(cur.blend);
-        GL(DrawArrays)(GL_TRIANGLES, 0, n_verts);
-    } else {
-        GL(Uniform1i)(u_draw_pass, 0);
-        set_blend(cur.blend);
-        GL(DrawArrays)(GL_TRIANGLES, 0, n_verts);
-    }
+    draw_part(&cur, verts, 0, n_verts);
     GL(Disable)(GL_SCISSOR_TEST);
     set_blend(0);
     set_stencil(NULL, 0);
@@ -628,7 +688,7 @@ static uint32_t smooth_flags(const GlrPrim *p, int persp, int w, int h) {
 static void set_state(int semi, int semi_mode, int textured, int split_ok) {
     want.blend = semi ? semi_mode + 1 : 0;
     want.split = semi && textured && split_ok;
-    want.seam = 0;
+    want.seam = 0; want.depth = 0;
     want.x0 = g_draw_area[0]; want.y0 = g_draw_area[1]; want.x1 = g_draw_area[2]; want.y1 = g_draw_area[3];
 }
 
@@ -659,6 +719,7 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
     }
     set_state(p->semi, p->semi_mode, p->textured, 1);
     want.seam = p->seam;
+    want.depth = p->machine && !p->semi;
     GV *o = reserve(3);
     const GlrVtx *vs[3] = {a, b, c};
     for (int i = 0; i < 3; i++) {
@@ -669,7 +730,7 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
         float sh = samples > 1 ? 0.0f : 0.5f;
         o[i].x = vs[i]->fx + sh; o[i].y = vs[i]->fy + sh;
         float q = flags & F_PERSP ? vs[i]->q : 1.0f;
-        o[i].u = (float)vs[i]->u * q; o[i].v = (float)vs[i]->v * q; o[i].q = q; o[i].lim = lim;
+        o[i].u = (float)vs[i]->u * q; o[i].v = (float)vs[i]->v * q; o[i].q = q; o[i].lim = lim; o[i].iz = want.depth ? vs[i]->iz : 0;
         o[i].r = (uint8_t)vs[i]->r; o[i].g = (uint8_t)vs[i]->g; o[i].b = (uint8_t)vs[i]->b; o[i].a = 255;
         o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags;
         float *d = deltas + ND * (o - verts + i);
@@ -730,7 +791,7 @@ void glr_upload(int x, int y, int w, int h) {
     if (!S) return;
     glr_flush();
     upload_dirty();
-    want.blend = 0; want.split = 0; want.seam = 0; want.x0 = 0; want.y0 = 0; want.x1 = 1023; want.y1 = 511;
+    want.blend = 0; want.split = 0; want.seam = 0; want.depth = 0; want.x0 = 0; want.y0 = 0; want.x1 = 1023; want.y1 = 511;
     int w1 = x + w > 1024 ? 1024 - x : w, h1 = y + h > 512 ? 512 - y : h;
     quad(x, y, w1, h1, (float)x, (float)y, (float)(x + w1), (float)(y + h1), 0, 0, 0,
          (uint32_t)x | (uint32_t)(x + w1 - 1) << 16, (uint32_t)y | (uint32_t)(y + h1 - 1) << 16, 0, F_DIRECT | (g_smooth_menus ? F_SMOOTH | F_CUBIC : 0), 0);
@@ -852,18 +913,6 @@ static float move_fixed(GV *v, float z, const float *r, const float *t, float cx
 static void clip_to(float *c, float x, float y, float closer, const float *scr) {
     c[0] = (x - scr[0]) * closer; c[1] = (y - scr[1]) * closer;
     c[2] = (scr[2] - x) * closer; c[3] = (scr[3] - y) * closer;
-}
-
-/* Draw part of a recorded piece with the blending and passes it had. */
-static void draw_part(const State *st, int first, int count) {
-    if (st->split) {
-        GL(Uniform1i)(u_draw_pass, 1);
-        set_blend(0);
-        GL(DrawArrays)(GL_TRIANGLES, first, count);
-        GL(Uniform1i)(u_draw_pass, 2);
-    } else GL(Uniform1i)(u_draw_pass, 0);
-    set_blend(st->blend);
-    GL(DrawArrays)(GL_TRIANGLES, first, count);
 }
 
 static void clip_on(int on) { for (int i = 0; i < 4; i++) if (on) GL(Enable)(GL_CLIP_DISTANCE0 + i); else GL(Disable)(GL_CLIP_DISTANCE0 + i); }
@@ -1005,7 +1054,7 @@ void glr_interp(float a) {
             continue;
         }
         set_stencil(&o->st, 1);
-        if (!old) { draw_part(&o->st, o->first, o->count); continue; }
+        if (!old) { draw_part(&o->st, tmp, o->first, o->count); continue; }
         for (int i = o->first, end = o->first + o->count, next; i < end; i = next) {   /* runs of scenery and of other things */
             const float *d = r->d + ND * i;
             int fixed = d[2] > 0 && d[ND + 2] > 0 && d[2 * ND + 2] > 0;
@@ -1018,7 +1067,7 @@ void glr_interp(float a) {
                 GL(StencilMask)(DRAWN | OLD);
                 GL(StencilFunc)(GL_ALWAYS, DRAWN, 0xFF);
                 if (fixed) clip_on(1);
-                draw_part(&o->st, i, next - i);
+                draw_part(&o->st, tmp, i, next - i);
                 if (!fixed) continue;
                 clip_on(0);
                 GL(StencilFunc)(GL_EQUAL, DRAWN, OLD);       /* past the edge: where that has nothing */
@@ -1029,7 +1078,7 @@ void glr_interp(float a) {
                 else if (seam == GLR_BODY) GL(StencilFunc)(GL_EQUAL, DRAWN | GLR_BODY << at, GLR_BORDER << at | old_too);
                 else GL(StencilFunc)(GL_EQUAL, DRAWN, old_too);
             }
-            draw_part(&o->st, i, next - i);
+            draw_part(&o->st, tmp, i, next - i);
         }
     }
     GL(DisableVertexAttribArray)(6);
@@ -1072,7 +1121,7 @@ static void resolve(void) {
 /* What a TV does to the picture, in linear light (averages of light, not of pixel values):
  *  1. line_tex: one row per TV line, as wide as the output. The hi-res picture is averaged
  *     over the line's height and blurred a little along it, as the beam does.
- *     detail_tex: the same picture at the output's full height, for the "detail" setting.
+ *     detail_tex: the same picture at the output's full height, mixed in as far as "softness" is below 1.
  *  2. glow_tex: line_tex small and blurred: light scattered in the glass.
  *  3. Each line is a beam with a Gaussian profile, wider the brighter it is (per colour),
  *     the lines add up, and the phosphor mask splits the result into coloured stripes.
@@ -1082,6 +1131,7 @@ static void resolve(void) {
 static const char *CRT_LINE_FS =
     "#version 330 core\n"
     "uniform sampler2D u_tex; uniform vec4 u_src; uniform float u_px;   /* u_px: a native pixel's width in u */\n"
+    "uniform float u_gamma;\n"
     "uniform int u_rows;   /* samples down a row */\n"
     "in vec2 v_uv; out vec4 o_col;\n"
     "void main() {\n"
@@ -1092,7 +1142,7 @@ static const char *CRT_LINE_FS =
     "    float d = float(i) * 0.22, w = exp(-d * d / (2.0 * 0.38 * 0.38));\n"
     "    for (int j = 0; j < u_rows; j++) {\n"
     "      vec2 p = v_uv + vec2(d * u_px, row * ((float(j) + 0.5) / float(u_rows) - 0.5));\n"
-    "      sum += w * pow(textureLod(u_tex, clamp(p, lo, hi), 0.0).rgb, vec3(2.5)); ws += w;\n"
+    "      sum += w * pow(textureLod(u_tex, clamp(p, lo, hi), 0.0).rgb, vec3(u_gamma)); ws += w;\n"
     "    }\n"
     "  }\n"
     "  o_col = vec4(sum / ws, 1.0);\n"
@@ -1111,7 +1161,7 @@ static const char *CRT_BLUR_FS =
 static const char *CRT_FS =
     "#version 330 core\n"
     "uniform sampler2D u_line, u_detail, u_glow;\n"
-    "uniform vec4 u_set;    /* scanlines, mask strength, glow, detail */\n"
+    "uniform vec4 u_set;    /* scanlines, mask strength, glow, softness */\n"
     "uniform vec4 u_geo;    /* curvature, lines, mask kind, stripe width in pixels */\n"
     "uniform vec2 u_out;    /* the picture's size in pixels */\n"
     "in vec2 v_uv; out vec4 o_col;\n"
@@ -1135,12 +1185,13 @@ static const char *CRT_FS =
     "    edge = clamp(r - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)), 0.0, 1.0);\n"
     "  }\n"
     "  float n = u_geo.y, y = uv.y * n, k0 = floor(y - 0.5);\n"
-    "  vec3 own = u_set.w > 0.0 ? textureLod(u_detail, uv, 0.0).rgb : vec3(0.0), sum = vec3(0.0);\n"
+    "  vec3 own = u_set.w < 1.0 ? textureLod(u_detail, uv, 0.0).rgb : vec3(0.0), sum = vec3(0.0), tot = vec3(0.0);\n"
     "  for (int k = -1; k <= 2; k++) {\n"
     "    float line = clamp(k0 + float(k), 0.0, n - 1.0) + 0.5, d = y - (k0 + float(k) + 0.5);\n"
-    "    vec3 l = mix(textureLod(u_line, vec2(uv.x, line / n), 0.0).rgb, own, u_set.w);\n"
-    "    sum += l * beam(d, clamp(l, 0.0, 1.0), n / u_out.y);\n"
+    "    vec3 l = mix(textureLod(u_line, vec2(uv.x, line / n), 0.0).rgb, own, 1.0 - u_set.w), b = beam(d, clamp(l, 0.0, 1.0), n / u_out.y);\n"
+    "    sum += l * b; tot += b;\n"
     "  }\n"
+    "  sum /= mix(tot, vec3(1.0), min(u_set.x * 4.0, 1.0));   /* no scanlines: no ripple either */\n"
     "  sum = mix(sum, textureLod(u_glow, uv, 0.0).rgb, 0.35 * u_set.z);\n"
     "  int kind = int(u_geo.z);\n"
     "  if (kind > 0) {\n"
@@ -1162,6 +1213,7 @@ typedef struct { GLuint tex, fbo; int w, h; } Pass;
 static Pass line_pass, detail_pass, glow_a, glow_b;
 static int crt_source;          /* show() draws with crt_line_prog, this many samples down a row */
 static float crt_native_w;      /* the picture's width in native pixels */
+static float crt_blur_w, crt_gamma;   /* sideways blur (1: a TV's); the TV's gamma */
 
 static void pass_target(Pass *p, int w, int h) {
     if (p->w != w || p->h != h) {
@@ -1205,6 +1257,11 @@ static void crt_blur(const Pass *src, Pass *dst, int w, int h, float sx, float s
 /* Draw the current frame as a TV would into framebuffer fbo. Returns 0 if it can't. */
 static int crt_frame(GLuint fbo, int x, int y, int w, int h, int tw, int th, int flip) {
     static int failed;
+    float mask = g_crt_mask ? g_crt_mask_strength : 0;
+    if (g_crt_scanlines <= 0 && mask <= 0 && g_crt_glow <= 0 && g_crt_curve <= 0 && g_crt_soft <= 0) return 0;   /* nothing to do */
+    float most = g_crt_scanlines > mask ? g_crt_scanlines : mask;
+    if (g_crt_soft > most) most = g_crt_soft;
+    crt_gamma = 2.2f + 0.3f * (most < 0.5f ? most * 2 : 1);   /* a TV's contrast comes in with its other traits */
     if (failed || w <= 0 || h <= 0 || frame.pw <= 0 || frame.ph <= 0) return 0;
     if (!crt_prog) {
         crt_line_prog = program(SHOW_VS, CRT_LINE_FS);
@@ -1222,11 +1279,11 @@ static int crt_frame(GLuint fbo, int x, int y, int w, int h, int tw, int th, int
     GL(Disable)(GL_STENCIL_TEST);
     GL(Disable)(GL_BLEND);
     GL(ActiveTexture)(GL_TEXTURE0);
-    crt_source = 4;
+    crt_source = 4; crt_blur_w = 1;
     pass_target(&line_pass, w, lines);
     draw_frame(0, 0, w, lines, w, lines, 1, 0);
-    if (g_crt_detail > 0) {
-        crt_source = 1;
+    if (g_crt_soft < 1) {
+        crt_source = 1; crt_blur_w = g_crt_soft;
         pass_target(&detail_pass, w, h);
         draw_frame(0, 0, w, h, w, h, 1, 0);
     }
@@ -1244,7 +1301,7 @@ static int crt_frame(GLuint fbo, int x, int y, int w, int h, int tw, int th, int
     GL(ActiveTexture)(GL_TEXTURE2); GL(BindTexture)(GL_TEXTURE_2D, detail_pass.tex);
     GL(ActiveTexture)(GL_TEXTURE3); GL(BindTexture)(GL_TEXTURE_2D, glow_b.tex);
     GL(ActiveTexture)(GL_TEXTURE0); GL(BindTexture)(GL_TEXTURE_2D, line_pass.tex);
-    GL(Uniform4f)(uni(crt_prog, "u_set"), g_crt_scanlines, g_crt_mask_strength, g_crt_glow, g_crt_detail);
+    GL(Uniform4f)(uni(crt_prog, "u_set"), g_crt_scanlines, g_crt_mask_strength, g_crt_glow, g_crt_soft);
     GL(Uniform4f)(uni(crt_prog, "u_geo"), g_crt_curve, (float)lines, (float)g_crt_mask, (float)(th > 2400 ? th / 1200 : 1));
     GL(Uniform2f)(uni(crt_prog, "u_out"), (float)w, (float)h);
     float sx = 2.0f / (float)tw, sy = 2.0f / (float)th, x0 = (float)x * sx - 1, x1 = (float)(x + w) * sx - 1;
@@ -1265,7 +1322,8 @@ static void show(GLuint tex, float u0, float v0, float u1, float v1, float x0, f
         GL(Uniform4f)(uni(crt_line_prog, "u_rect"), x0, y0, x1, y1);
         GL(Uniform4f)(uni(crt_line_prog, "u_src"), u0, v0, u1, v1);
         GL(Uniform1i)(uni(crt_line_prog, "u_rows"), crt_source);
-        GL(Uniform1f)(uni(crt_line_prog, "u_px"), (u1 - u0) / ((x1 - x0) * 0.5f) / crt_native_w);
+        GL(Uniform1f)(uni(crt_line_prog, "u_px"), (u1 - u0) / ((x1 - x0) * 0.5f) / crt_native_w * crt_blur_w);
+        GL(Uniform1f)(uni(crt_line_prog, "u_gamma"), crt_gamma);
         GL(DrawArrays)(GL_TRIANGLE_STRIP, 0, 4);
         return;
     }

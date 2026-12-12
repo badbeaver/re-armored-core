@@ -62,6 +62,15 @@ int interp_exact(uint32_t word, uint32_t tag, int32_t *x, int32_t *y) {
     return 1;
 }
 
+/* Instances (matrices) whose polygons are drawn by the routines for ACs, MTs and props. */
+static uint32_t machine[4096];
+void interp_mark_machine(uint32_t tag) {
+    if (!tag || n_proj - tag >= RING_MASK) return;
+    uint32_t i = ring[(tag - 1) & RING_MASK].inst;
+    machine[i & 4095] = i;
+}
+int interp_machine(uint32_t tag) { uint32_t i = ring[(tag - 1) & RING_MASK].inst; return machine[i & 4095] == i; }
+
 int32_t interp_unit(uint32_t tag) { return ring[(tag - 1) & RING_MASK].unit; }
 
 /* Joining: vertices that meet in the world but belong to different objects (two

@@ -190,6 +190,7 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         break;
     }
     case HOOK_NOCULL:
+        gte_machine_next();
         if (g_double_sided) gte_nocull_next();
         break;
     case HOOK_LOOK: {

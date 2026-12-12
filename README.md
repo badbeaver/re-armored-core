@@ -105,11 +105,15 @@ Graphics (`[graphics]` in the ini):
   the 3D is shown part of the way to its next position, so motion and camera turns look
   smoother. This shows the game up to one picture (2 video frames) later. The HUD and
   some 2D effects (flashes, boost glow) still move at the game's rate.
+- `model_depth` (default on; `gpu` renderer above 1x, needs `subpixel`): parts of ACs, MTs and
+  props hide each other by depth. The original only sorts whole polygons, so some parts (the
+  boosters on the player's back) blinked out at certain angles.
 - `crt` (default off): makes the picture look like an old TV's: scanlines whose lines get
   wider where bright, a phosphor mask, and glow. Best in fullscreen. `crt_mask` is `slot`
   (default), `grille`, `shadow` or `none`; `crt_scanlines`, `crt_mask_strength`, `crt_glow`,
-  `crt_curve` (curved glass) and `crt_detail` (keeps more of the sharper 3D) go from 0 to 1.
-  The settings page (F1) has presets for these; your own values are kept (`crt_custom`)
+  `crt_curve` (curved glass) and `crt_softness` (1: as soft as a TV) go from 0 to 1; with all
+  of them at 0 the picture is unchanged.
+  The settings page (F1) has presets for these; your own values are kept (`crt_own`)
   when you try one.
 - `smooth_textures`, `smooth_menus`, `smooth_text` (default off; `gpu` renderer above 1x):
   soft textures in missions; smoothly enlarged pictures, icons and backgrounds in menus and

@@ -139,6 +139,7 @@ extern int g_full_detail;     /* detailed models at any distance */
 extern int g_subpixel;
 extern int g_perspective;       /* option: textures with correct perspective (needs the exact positions) */
 extern int g_double_sided;    /* distant models drawn two-sided */
+void gte_machine_next(void);  /* the next NCLIP is for a polygon of an AC, MT or prop */
 void gte_nocull_next(void);   /* the next NCLIP reports front-facing unless degenerate (distant models) */
 void gte_far_object(int far); /* the model being drawn is a distant one */
 /* sub-pixel vertex positions for the hi-res renderer */
@@ -169,6 +170,8 @@ float interp_depth(uint32_t tag, int32_t x, int32_t y);   /* fixed scenery: dept
 void join_draw_area(int y);     /* the drawing area moved: maybe a new picture */
 int interp_position(uint32_t word, uint32_t tag, int big, int32_t *x, int32_t *y);   /* exact (16.16), joined with neighbours */
 uint32_t interp_projected(uint32_t word, uint32_t key, uint32_t inst, int32_t x, int32_t y, int32_t unit);   /* from the GTE, 16.16; returns its tag */
+void interp_mark_machine(uint32_t tag);   /* this vertex belongs to an AC, MT or prop, not to terrain */
+int interp_machine(uint32_t tag);
 int32_t interp_unit(uint32_t tag);   /* size of one model unit there: proportional to 1 / depth; 0: unknown */
 int interp_exact(uint32_t word, uint32_t tag, int32_t *x, int32_t *y);   /* 1: this word is that projection */
 int interp_vertex(uint32_t word, uint32_t tag, int scale, float *dx, float *dy);   /* 1: matched */

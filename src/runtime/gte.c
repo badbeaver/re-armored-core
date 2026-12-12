@@ -241,7 +241,8 @@ static void rtp(Cpu *c, int n, int last) {
     }
 }
 
-static int nocull_once;
+static int nocull_once, machine_next;
+void gte_machine_next(void) { machine_next = 1; }
 /* The model being drawn is one the game counts as distant (set by the lod hook).
  * Only those are drawn two-sided: there is no depth buffer, so on near models the
  * back faces could be sorted in front of the faces that should hide them. */
@@ -252,6 +253,7 @@ void gte_far_object(int far) { far_object = far; }
 static void nclip_body(Cpu *c);
 static void nclip(Cpu *c) {
     nclip_body(c);
+    if (machine_next) { machine_next = 0; for (int i = 0; i < 3; i++) interp_mark_machine(dt[i]); }
     if (nocull_once) {
         nocull_once = 0;
         int32_t v = (int32_t)D[24];

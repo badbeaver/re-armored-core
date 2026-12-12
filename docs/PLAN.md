@@ -423,7 +423,7 @@ splat calls functions (harmless, never called).
   its look and setting values were used, no code) on the same 1x arena frame at 2880x2160:
   mean light per area within about 15%, and nearly the same contrast between lines and gaps.
 - Steps: one row per TV line (averaged over the line's height), an optional full-height copy
-  (`crt_detail`), a small blurred copy (glow), then a bell-shaped beam per line and colour
+  (for `crt_softness` below 1), a small blurred copy (glow), then a bell-shaped beam per line and colour
   that is thin when dark and wide when bright, in linear light. The mask gives the light its
   dark stripes lose to the lit ones, so the picture doesn't get darker.
 - About 2.5 ms per picture at 4K. `AC_CRT_SHOT=WxH` with `--set crt=true` makes headless
@@ -433,3 +433,18 @@ splat calls functions (harmless, never called).
   texel centres are at whole coordinates: tiles that use 0-63 then meet without a step.
   Menus are told from missions by `aim_in_mission`; pictures from text by size and depth.
 - Off, the 8x picture is identical to the version before.
+
+## Machine parts by depth (glr.c, draw_machine)
+
+- Bug in the original: the light caps of the player's boosters blinked out while looking up or
+  down. The game sorts polygons by average depth; the cap's and the socket panel's averages are
+  nearly equal, so their order flips with the angle. Where they overlap, the cap is 2-4% nearer.
+- A depth buffer for solid polygons of machines only. They are known by the `nocull` hooks
+  (NCLIP in the drawers for ACs, MTs and props), which mark the matrix in use
+  (`interp_mark_machine`). Depth comes from the exact projection (`interp_unit`).
+- A polygon is rejected only where the one already there is more than 0.4% nearer; closer
+  together than that the game's order counts (plates and markings in one plane). Other solid
+  polygons reset the depth; see-through ones are drawn as before.
+- Checked with it on and off at 2x: arena (with smooth motion), sewers and garage. At most
+  0.2% of the pixels differ, and the 16 largest differences were all for the better; the garage
+  is identical. No measurable cost at 8x.

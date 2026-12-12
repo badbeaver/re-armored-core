@@ -12,7 +12,7 @@ struct SDL_Window;
 
 /* A polygon vertex: position in hi-res pixels (sub-pixel), texture coordinate,
  * colour 0-255. */
-typedef struct { float fx, fy; int u, v, r, g, b; float dx, dy, z, q; } GlrVtx;   /* dx, dy, z: see glr_record; q: 1 / depth (any scale), 0: unknown */
+typedef struct { float fx, fy; int u, v, r, g, b; float dx, dy, z, q, iz; } GlrVtx;   /* dx, dy, z: see glr_record; q: 1 / depth (any scale), 0: unknown; iz: 1 / depth (interp_unit) if machine */
 
 /* The camera's movement: a fixed point p in camera space was at r * p + t in the previous
  * picture. Screen position: of + (x * xscale, y) * h / z, native pixels. */
@@ -23,6 +23,7 @@ typedef struct {
     int tpx, tpy, depth, clut_x, clut_y;
     int tw_mask_x, tw_mask_y, tw_off_x, tw_off_y;
     int seam;                /* large semi-transparent polygons of one surface: GLR_BODY or GLR_BORDER, else 0 */
+    int machine;             /* part of an AC, MT or prop, all depths known (iz) */
 } GlrPrim;
 
 /* A thin border drawn around a large semi-transparent polygon closes the crack to its
@@ -37,10 +38,12 @@ int glr_init(struct SDL_Window *win);
 int glr_ready(void);
 /* CRT look (settings; see glr.c) */
 extern int g_crt, g_crt_mask;
-extern float g_crt_scanlines, g_crt_mask_strength, g_crt_glow, g_crt_curve, g_crt_detail;
+extern float g_crt_scanlines, g_crt_mask_strength, g_crt_glow, g_crt_curve, g_crt_soft;
 
 /* smoothed textures (settings): the world's, menu pictures and icons, text and cockpit display */
 extern int g_smooth_textures, g_smooth_menus, g_smooth_text;
+
+extern int g_model_depth;    /* setting: machine parts hide each other by depth (see draw_machine) */
 
 int glr_set_scale(int s, int msaa);  /* s 0/1 turns the hi-res target off; returns the scale used */
 int glr_samples(void);       /* MSAA samples in use (1: none) */

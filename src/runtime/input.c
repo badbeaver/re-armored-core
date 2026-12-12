@@ -72,12 +72,13 @@ int g_interp = 1;           /* smooth motion (interp.c) */
 int g_gpu_renderer = 1;      /* hi-res picture drawn by the graphics card (else by the CPU) */
 int g_antialias = 4;         /* MSAA samples (graphics card renderer), 0 = off */
 int g_double_sided = 1;
+int g_model_depth = 1;
 int g_skip_intros = 1;
 int g_smooth_textures = 0, g_smooth_menus = 0, g_smooth_text = 0;
 /* the CRT look (glr.c) */
 int g_crt = 0;
 int g_crt_mask = 2;             /* 0 none, 1 aperture grille, 2 slot mask, 3 shadow mask */
-float g_crt_scanlines = 1.0f, g_crt_mask_strength = 0.7f, g_crt_glow = 0.2f, g_crt_curve = 0.0f, g_crt_detail = 0.2f;
+float g_crt_scanlines = 1.0f, g_crt_mask_strength = 0.7f, g_crt_glow = 0.2f, g_crt_curve = 0.0f, g_crt_soft = 0.8f;
 
 int g_language = -1;         /* 0-4, -1: ask (aim.c answers the language menu) */
 int language_from_name(const char *name) {
@@ -171,20 +172,22 @@ MENU_KEYS_INI
 "smooth_motion = true\n"
 "# models drawn two-sided, so thin one-sided plates don't open holes when seen from behind\n"
 "double_sided = true\n"
+"# parts of machines hide each other by depth, so none blink out as the view turns\n"
+"model_depth = true\n"
 "# (above 1x, graphics card only) soft textures in missions; smoothly enlarged pictures and\n"
 "# icons in menus; rounded instead of blocky letters and cockpit display\n"
 "smooth_textures = false\n"
 "smooth_menus = false\n"
 "smooth_text = false\n"
 "# CRT look: scanlines, phosphor mask (none, grille, slot or shadow), glow, curved glass. The\n"
-"# amounts go from 0 to 1; crt_detail keeps more of the sharper 3D than a TV would\n"
+"# amounts go from 0 to 1; all 0 is the plain picture; crt_softness 1 is as soft as a TV\n"
 "crt = false\n"
 "crt_mask = slot\n"
 "crt_scanlines = 1\n"
 "crt_mask_strength = 0.7\n"
 "crt_glow = 0.2\n"
 "crt_curve = 0\n"
-"crt_detail = 0.2\n"
+"crt_softness = 0.8\n"
 "# F11 or Alt+Enter toggles\n"
 "fullscreen = false\n"
 "\n"
@@ -266,8 +269,10 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "crt_mask_strength")) g_crt_mask_strength = unit(v);
         else if (!strcmp(k, "crt_glow")) g_crt_glow = unit(v);
         else if (!strcmp(k, "crt_curve")) g_crt_curve = unit(v);
-        else if (!strcmp(k, "crt_custom")) {}   /* overlay.cpp: the player's own values, kept while a preset is used */
-        else if (!strcmp(k, "crt_detail")) g_crt_detail = unit(v);
+        else if (!strcmp(k, "model_depth")) g_model_depth = on;
+        else if (!strcmp(k, "crt_softness")) g_crt_soft = unit(v);
+        else if (!strcmp(k, "crt_custom") || !strcmp(k, "crt_own")) {}   /* overlay.cpp: the player's own values, kept while a preset is used */
+        else if (!strcmp(k, "crt_detail")) g_crt_soft = 1 - unit(v);   /* old name: the reverse */
         else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
         return;
     }

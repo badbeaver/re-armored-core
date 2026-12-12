@@ -135,12 +135,12 @@ static inline uint16_t rgb15(int r, int gg, int b) {
 /* ---- triangle rasteriser ------------------------------------------------------- */
 
 /* hx, hy: position in hi-res pixels (x * S unless a sub-pixel one is known) */
-typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy, dx, dy, z, q; } Vtx;   /* dx, dy, z: interp.c; q: 1 / depth, 0: unknown */
+typedef struct { int x, y, r, g, b, u, v, hx, hy; float fx, fy, dx, dy, z, q, iz; } Vtx;   /* dx, dy, z: interp.c; q: 1 / depth, 0: unknown */
 
 typedef struct {
     int shaded, textured, raw, semi, semi_mode;
     int tpx, tpy, depth, clut_x, clut_y;
-    int seam;   /* see GlrPrim */
+    int seam, machine;   /* see GlrPrim */
 } Prim;
 
 static inline int64_t edge(const Vtx *a, const Vtx *b, int x, int y) {
@@ -427,7 +427,7 @@ static int is_logo_shadow(void) {
 
 static GlrPrim gl_prim(int textured, int raw, int shaded, int semi, int semi_mode, int tpx, int tpy, int depth, int clut_x, int clut_y) {
     GlrPrim q = {textured != 0, raw != 0, shaded != 0, semi != 0, semi_mode, tpx, tpy, depth, clut_x, clut_y,
-                 g.tw_mask_x, g.tw_mask_y, g.tw_off_x, g.tw_off_y, 0};
+                 g.tw_mask_x, g.tw_mask_y, g.tw_off_x, g.tw_off_y, 0, 0};
     return q;
 }
 
@@ -448,10 +448,10 @@ static void gl_triangle(const Vtx *a, const Vtx *b, const Vtx *c, const Prim *p)
          * should meet can overlap by a sliver, which additive blending shows as a seam */
         o[i].fx = (float)vs[i]->hx; o[i].fy = (float)vs[i]->hy; o[i].u = vs[i]->u; o[i].v = vs[i]->v;
         o[i].r = vs[i]->r; o[i].g = vs[i]->g; o[i].b = vs[i]->b;
-        o[i].dx = vs[i]->dx; o[i].dy = vs[i]->dy; o[i].z = vs[i]->z; o[i].q = vs[i]->q;
+        o[i].dx = vs[i]->dx; o[i].dy = vs[i]->dy; o[i].z = vs[i]->z; o[i].q = vs[i]->q; o[i].iz = vs[i]->iz;
     }
     GlrPrim q = gl_prim(p->textured, p->raw, p->shaded, p->semi, p->semi_mode, p->tpx, p->tpy, p->depth, p->clut_x, p->clut_y);
-    q.seam = p->seam;
+    q.seam = p->seam; q.machine = p->machine;
     glr_triangle(&o[0], &o[1], &o[2], &q);
 }
 
@@ -499,7 +499,8 @@ static void polygon(void) {
     if (g_hide_logo_shadow && is_logo_shadow()) return;
     int quad = op & 8, shaded = op & 0x10, textured = op & 4;
     int n = quad ? 4 : 3;
-    Prim p = {shaded, textured, op & 1, op & 2, g.semi, 0, 0, 0, 0, 0, 0};
+    Prim p = {shaded, textured, op & 1, op & 2, g.semi, 0, 0, 0, 0, 0, 0, 0};
+    int machine = 0;   /* corners of a machine, at a known depth */
     Vtx v[4];
     int exact[4] = {0}, big = 0, fits = 0;
     if (hv || use_gl) {   /* large on screen: terrain, walls (see interp_position) */
@@ -522,7 +523,10 @@ static void polygon(void) {
             int32_t px, py;   /* 16.16, before the drawing offset */
             if (interp_position(cmd[i], cmd_tag[i], big, &px, &py)) {
                 exact[k] = 1; pos[k][0] = px; pos[k][1] = py;
-                if (g_perspective) v[k].q = (float)interp_unit(cmd_tag[i]);
+                int32_t unit = interp_unit(cmd_tag[i]);
+                if (g_perspective) v[k].q = (float)unit;
+                v[k].iz = (float)unit;
+                if (unit > 0 && interp_machine(cmd_tag[i])) machine++;
                 v[k].hx = (int)(((int64_t)px * S + 0x8000) >> 16) + g.off_x * S;
                 v[k].hy = (int)(((int64_t)py * S + 0x8000) >> 16) + g.off_y * S;
                 v[k].fx = (float)((double)px * S / 65536.0) + (float)(g.off_x * S);
@@ -547,6 +551,7 @@ static void polygon(void) {
     float qmax = 0;
     for (int k = 0; k < n; k++) { if (v[k].q <= 0) { qmax = 0; break; } if (v[k].q > qmax) qmax = v[k].q; }
     for (int k = 0; k < n; k++) v[k].q = qmax > 0 ? v[k].q / qmax : 0;
+    p.machine = g_model_depth && machine == n;
     int anchor, tint = 0;
     if (hud_anchor(&anchor))
         for (int k = 0; k < n; k++) hud_narrow(&v[k], anchor);
