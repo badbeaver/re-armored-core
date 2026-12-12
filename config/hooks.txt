@@ -5,9 +5,17 @@
 # player: the player AC's per-frame update (a0 = player object; heading at +0x12).
 #         It runs the current state routine (+0x4C); the turning routine itself
 #         (ov206 80079E58) only runs while a turn button is held.
-player ov206 80079030
-player ov207 80077E50
-player ov208 80077C70
+#         The same routine runs for every machine. With freeze_enemies on, aim.c takes
+#         away an enemy's own routines (+0x4C: move, +0x58: fire) until it returns.
+player ov206 80079030 exit
+player ov207 80077E50 exit
+player ov208 80077C70 exit
+# damage: a hit on a machine (a0 = machine; armour at +0x160, in quarter points). It
+#         lowers the armour and tells the machine (+0x5C), which starts its destruction
+#         at 0. With invincible on, aim.c puts the player's armour back afterwards.
+damage ov206 80075A10 exit
+damage ov207 80074744 exit
+damage ov208 80074580 exit
 # look: the look up/down routine; GLOBAL = the look angle (speed at +2, limit +-0x300).
 look ov206 80079A30 80041828
 look ov207 80078338 *8003A358+220

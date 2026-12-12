@@ -60,6 +60,7 @@ int aim_active(void);
 void aim_rate(float yaw, float pitch);
 int g_pause_unfocused = 1;
 int g_hide_logo_shadow = 0;
+int g_invincible, g_freeze_enemies;   /* debug settings (aim.c) */
 int g_render_scale = 3;      /* internal resolution (1 = original 320x256) */
 int g_linear_filter = 1;     /* smooth scaling to the window */
 int g_widescreen = 0;        /* 16:9 hack (GTE projection narrowed) */
@@ -191,6 +192,11 @@ MENU_KEYS_INI
 "# F11 or Alt+Enter toggles\n"
 "fullscreen = false\n"
 "\n"
+"[debug]\n"
+"# for testing: hits don't lower the player's armour; enemies stand still and don't shoot\n"
+"invincible = false\n"
+"freeze_enemies = false\n"
+"\n"
 "[mouse]\n"
 "# Click in the window to capture the mouse; Esc releases it. Moving it turns and looks.\n"
 "sensitivity = 1.0\n"
@@ -274,6 +280,12 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "crt_custom") || !strcmp(k, "crt_own")) {}   /* overlay.cpp: the player's own values, kept while a preset is used */
         else if (!strcmp(k, "crt_detail")) g_crt_soft = 1 - unit(v);   /* old name: the reverse */
         else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
+        return;
+    }
+    if (!strcmp(section, "debug")) {
+        if (!strcmp(k, "invincible")) g_invincible = truthy(v);
+        else if (!strcmp(k, "freeze_enemies")) g_freeze_enemies = truthy(v);
+        else fprintf(stderr, "[input] unknown debug setting '%s'\n", k);
         return;
     }
     if (!strcmp(section, "options")) {
@@ -495,6 +507,7 @@ void input_reload(void) {
     menu_wheel = 1;
     SDL_strlcpy(proportional_axes, "rightx righty", sizeof proportional_axes);
     g_mouse_sens = 1.0f; g_mouse_invert = 0; g_pause_unfocused = 1; g_hide_logo_shadow = 0; g_skip_intros = 1; g_language = -1;
+    g_invincible = g_freeze_enemies = 0;
     if (ini_file[0]) input_init(ini_file);
 }
 
@@ -622,8 +635,11 @@ int input_ini_keys_for(const char *section, const char *button, char (*keys_out)
     return n;
 }
 
-/* --set KEY=VALUE (tests): a [graphics] setting; headless runs don't read the ini */
+/* --set KEY=VALUE (tests): a [graphics] setting, or debug.KEY=VALUE; headless runs don't read the ini */
 void input_set_graphics(const char *kv) {
     char k[64], v[64];
-    if (sscanf(kv, "%63[^=]=%63s", k, v) == 2) { char sec[] = "graphics"; bind(sec, k, v); }
+    if (sscanf(kv, "%63[^=]=%63s", k, v) == 2) {
+        int debug = !strncmp(k, "debug.", 6);
+        bind(debug ? "debug" : "graphics", k + (debug ? 6 : 0), v);
+    }
 }

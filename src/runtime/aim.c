@@ -117,28 +117,75 @@ static void weapon_end(void) {
     wpn_addr = 0;
 }
 
+/* Whose machine is it? Flags at +0x36: 1 = player, 2 = enemy, others come and go (10h for
+ * a moment after a hit). */
+enum { PLAYER = 1, ENEMY = 2 };
+static uint32_t side(uint32_t obj) { return mem_r16(obj + 0x36) & 3; }
+
+/* Debug settings. A machine's record: flags at +0x36 (see side), +0x40 = FF
+ * while it is in working order (else the step of its destruction), armour at +0x160. */
+static struct { uint32_t obj, move, fire; } frozen;   /* the enemy whose update is running */
+static struct { uint32_t obj, armour; } hits[8];      /* hits being dealt (an explosion can cause others) */
+static int nhits;
+
+/* A frozen enemy keeps taking hits (they come from outside its update), and once it is
+ * being destroyed its own routines run again, so it blows up and the mission counts it. */
+static void freeze_begin(uint32_t obj) {
+    frozen.obj = 0;
+    if (!g_freeze_enemies || side(obj) != ENEMY || mem_r8(obj + 0x40) != 0xFF) return;
+    frozen.obj = obj;
+    frozen.move = mem_r32(obj + 0x4C);
+    frozen.fire = mem_r32(obj + 0x58);
+    mem_w32(obj + 0x4C, 0);   /* the update skips routines that are 0 */
+    mem_w32(obj + 0x58, 0);
+}
+
+static void freeze_end(void) {
+    if (!frozen.obj) return;
+    mem_w32(frozen.obj + 0x4C, frozen.move);
+    mem_w32(frozen.obj + 0x58, frozen.fire);
+    frozen.obj = 0;
+}
+
+static void hit_begin(uint32_t obj) {
+    int n = nhits++;
+    if (n >= 8) return;
+    hits[n].obj = 0;
+    uint32_t armour = mem_r16(obj + 0x160);
+    if (!g_invincible || side(obj) != PLAYER || !armour) return;
+    hits[n].obj = obj;
+    hits[n].armour = armour;
+    mem_w16(obj + 0x160, 0xFFFF);   /* more than any hit takes: never 0 in between */
+}
+
+static void hit_end(void) {
+    int n = --nhits;
+    if (n < 8 && hits[n].obj) mem_w16(hits[n].obj + 0x160, hits[n].armour);
+}
+
 void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
     uint32_t addr = ind == 0xFFFFFFFFu ? arg : mem_r32(arg) + ind;
     switch (id) {
     case HOOK_PLAYER: {
-        /* The same update runs for every AC; the player's has type 1 at +0x36
-         * (enemy ACs have 2 and their target, the player, at +0x48). */
+        /* The same update runs for every AC; the player's has flag 1 at +0x36
+         * (enemy ACs have flag 2 and their target, the player, at +0x48). */
         uint32_t obj = c->r[4];
         ac_idle = 0;
+        freeze_begin(obj);
         /* Test aid (AC_AUTOAIM=1): keep the player facing the last enemy AC, so
          * scripted runs can win fights and reach the garage. */
         static int autoaim = -1;
         static int16_t ex, ez;
         static int have;
         if (autoaim < 0) autoaim = getenv("AC_AUTOAIM") != NULL;
-        if (autoaim && mem_r16(obj + 0x36) == 2) {
+        if (autoaim && side(obj) == ENEMY) {
             ex = (int16_t)mem_r16(obj + 8); ez = (int16_t)mem_r16(obj + 12); have = 1;
         }
-        if (autoaim && have && mem_r16(obj + 0x36) == 1) {
+        if (autoaim && have && side(obj) == PLAYER) {
             double dx = ex - (int16_t)mem_r16(obj + 8), dz = ez - (int16_t)mem_r16(obj + 12);
             mem_w16(obj + 0x12, (uint32_t)(int)(atan2(-dx, dz) * 4096.0 / 6.283185307));
         }
-        if (mem_r16(obj + 0x36) != 1) break;
+        if (side(obj) != PLAYER) break;
         idle_frames = 0;
         int d = take(&pend_yaw);
         if (d) {
@@ -146,6 +193,7 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         }
         break;
     }
+    case HOOK_DAMAGE: hit_begin(c->r[4]); break;
     case HOOK_LOD:
         /* full_detail: always the detailed models (base 0), never the distant set */
         /* the game's own choice says whether the object is far: two-sided only then */
@@ -211,6 +259,8 @@ void rc_hook_exit(Cpu *c, int id) {
         c->r[19] = (uint32_t)g_language;   /* the line chosen */
         c->r[2] = 0x40;                    /* cross */
     }
+    if (id == HOOK_PLAYER) freeze_end();
+    if (id == HOOK_DAMAGE) hit_end();
     if (id == HOOK_HUD) weapon_end();
     if (id == HOOK_HUD || id == HOOK_HUDMSG) wshud_end();
     if (id == HOOK_TILEBOX && box_rec) {

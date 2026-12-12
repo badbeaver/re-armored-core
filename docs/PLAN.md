@@ -194,6 +194,20 @@ splat calls functions (harmless, never called).
 - Checked headless with `--aim`: 20 counts x 60 frames turned exactly 600 units, and
   only the player; -10 x 60 looked up exactly 300.
 
+## Machines and the debug settings (aim.c)
+
+- Every machine, the player included, has a 170h-byte record in one list of 16 (206:
+  `801A2D80`, the player first). Fields: position +8, heading +12h, flags +36h (1 = player,
+  2 = enemy; others come and go, e.g. 10h after a hit, so test the bits), +40h = FF while in
+  working order (else the step of its destruction), armour +160h and maximum +162h in quarter
+  points. Its own routines: +4Ch move, +54h decide (each enemy every 16th game frame, and on
+  events such as its destruction), +58h fire, +5Ch was hit.
+- All hits go through one routine (`damage` hook). `invincible` puts the player's armour back
+  after it; it is FFFF in between, as 0 would start the destruction.
+- `freeze_enemies` hides an enemy's +4Ch and +58h during its update while +40h is FF.
+- Tests: `--set debug.KEY=VALUE`. Checked in the oil facility, sewers and arena (engine 206);
+  engines 207 and 208 have the same code but no test run reaches them.
+
 ## M6 notes
 
 - Upscaling stays in the software renderer instead of a GPU API: native VRAM remains

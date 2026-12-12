@@ -150,6 +150,10 @@ Graphics (`[graphics]` in the ini):
   the game's update rate was measured unchanged.
 - `fullscreen`, also F11 or Alt+Enter.
 
+For testing (`[debug]` in the ini, the Debug tab of the settings; both off by default):
+- `invincible`: hits don't lower the player's armour (they still push).
+- `freeze_enemies`: enemies stand still and don't shoot, but can be destroyed.
+
 ## Controls
 Rebind everything in the F1 overlay or in `acrecomp.ini`.
 

@@ -378,6 +378,14 @@ static void tab_general(void) {
     ImGui::TextDisabled("Delete it to get the defaults back.");
 }
 
+static void tab_debug(void) {
+    ImGui::TextWrapped("For testing. These change how the game plays.");
+    checkbox("Player can't be destroyed", "debug", "invincible", false,
+             "Hits no longer lower your armour.\nYou can still fail a mission in other ways, such as\nrunning out of time or leaving the area.");
+    checkbox("Enemies frozen", "debug", "freeze_enemies", false,
+             "Enemies stand still and don't shoot. They can still be\ndestroyed. Shots already in the air keep going.");
+}
+
 /* Draw the overlay on top of what is already rendered (call before present). */
 extern "C" void overlay_draw(void) {
     if (!ov_ready || !ov_open) return;
@@ -414,6 +422,7 @@ extern "C" void overlay_draw(void) {
         if (ImGui::BeginTabItem("Mouse", nullptr, select_tab == 2 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_mouse(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Gamepad", nullptr, select_tab == 3 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_gamepad(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("General", nullptr, select_tab == 4 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_general(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Debug", nullptr, select_tab == 6 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_debug(); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
     select_tab = -1;
