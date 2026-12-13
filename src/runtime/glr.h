@@ -53,6 +53,9 @@ void *glr_context(void);
 void glr_dirty(int x0, int y0, int x1, int y1);   /* the CPU changed these native pixels */
 void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPrim *p);
 void glr_rect(int x, int y, int w, int h, int u0, int v0, int r, int g, int b, int semi, const GlrPrim *p, int flip_x, int flip_y);
+/* Until the next call, rectangles and blocks are drawn x, y hi-res pixels further, and dx, dy
+ * leads from there to their place in the previous picture (as in GlrVtx). */
+void glr_shift(float x, float y, float dx, float dy);
 void glr_block(int x, int y, int r, int g, int b, int semi, int semi_mode);
 void glr_fill(int x, int y, int w, int h, uint16_t c);
 void glr_upload(int x, int y, int w, int h);

@@ -357,7 +357,7 @@ static void tab_graphics(void) {
              "Above 1x, lines on floors and walls stay straight\ninstead of bending as on the PS1.\nNeeds sub-pixel precision.");
     if (g_gpu_renderer)
         checkbox("Smooth motion", "graphics", "smooth_motion", true,
-                 "The game draws a new picture every 2-3 video frames.\nIn between, the 3D is shown part of the way to where\nit moves next, so motion looks smoother (missions,\nabove 1x). The picture is up to one game frame later.");
+                 "The game draws a new picture every 2-3 video frames.\nIn between, the 3D is shown part of the way to where\nit moves next, so motion looks smoother (missions,\nabove 1x). The picture is up to one game frame later.\nLock markers also stay right on their target instead of\ntrailing behind it.");
     checkbox("Two-sided models", "graphics", "double_sided", true,
              "Draws the back of thin one-sided parts of distant\nmodels too, so far-away ACs don't show flickering\nholes as they turn.");
     if (g_gpu_renderer) {

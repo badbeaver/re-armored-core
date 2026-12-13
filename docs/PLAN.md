@@ -532,3 +532,18 @@ splat calls functions (harmless, never called).
 - Gain is the square of the slider. It is applied after everything the game can read back,
   so emulation is unaffected: pictures the same, and at 100% the sound is byte for byte as
   before. Checked by recording menus, garage, briefing and two missions with each kind alone.
+
+## Lock markers (marker.c)
+
+- The markers (206: 80052078, 80052384, 800526C8, and the dot 800525A8) and a lamp's glow
+  (206 8005EAF4) are not projected by the GTE's RTPS: the game transforms the point with
+  MVMVA and divides itself. So the widescreen narrowing in gte.c missed them: they were 4/3
+  too far from the centre and too wide. Their packets are now narrowed around the centre.
+- The original also moves a lock marker only a quarter of the remaining way per picture
+  (record +C/+E), so it trails by several pictures while turning. With smooth motion on the
+  hook writes the target's place there first, and the marker gets an offset to its
+  previous place like the 3D vertices have; with it off the trailing is kept.
+- Checked: turning while locked in mission 1 (4:3 and 16:9), 16:9 in the sewers and at the oil
+  facility: only the markers differ; smooth motion off in 4:3 gives the same pictures as
+  before, and the save test's card is the same. Not seen in a test: the lamp glow, and the
+  markers of engines 207/208 (same code, other addresses).

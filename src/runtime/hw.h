@@ -161,6 +161,11 @@ void wshud_end(void);
 void wshud_vblank(void);
 int wshud_recent(void);
 int wshud_anchor(uint32_t pkt, int *anchor);
+/* marker.c: lock markers stay on their target */
+void marker_begin(Cpu *c, uint32_t key, uint32_t vec, int smoothed, uint32_t alloc);
+void marker_end(Cpu *c, uint32_t alloc);
+void marker_vblank(void);
+int marker_at(uint32_t pkt, int *mx, int *my, float *x, float *y, float *dx, float *dy, int *narrow);
 void gte_precise_frame(void);
 /* Frame interpolation (interp.c): the identity of the projected vertex behind a
  * screen-coordinate word (0: unknown), and the start of a drawing list. */

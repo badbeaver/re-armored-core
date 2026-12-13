@@ -783,6 +783,9 @@ void glr_triangle(const GlrVtx *a, const GlrVtx *b, const GlrVtx *c, const GlrPr
     if (!p->shaded) for (int i = 1; i < 3; i++) { o[i].r = o[0].r; o[i].g = o[0].g; o[i].b = o[0].b; }
 }
 
+static float shift[4];
+void glr_shift(float x, float y, float dx, float dy) { shift[0] = x; shift[1] = y; shift[2] = dx; shift[3] = dy; }
+
 /* A quad over native pixels [x, x+w) x [y, y+h); (u0,v0)-(u1,v1) at its corners. */
 static void quad(int x, int y, int w, int h, float u0, float v0, float u1, float v1, int r, int g, int b,
                  uint32_t tex, uint32_t clut, uint32_t win, uint32_t flags, uint32_t lim) {
@@ -792,12 +795,15 @@ static void quad(int x, int y, int w, int h, float u0, float v0, float u1, float
         if (!(flags & F_TEXTURED) && x <= 0 && x + w >= MENU_W - 1) { X0 -= (float)(MENU_SIDE * S); X1 += (float)(MENU_SIDE * S); }
         X0 = narrow(X0); X1 = narrow(X1);
     }
+    X0 += shift[0]; X1 += shift[0]; Y0 += shift[1]; Y1 += shift[1];
     GV c[4] = {{X0, Y0, u0, v0}, {X1, Y0, u1, v0}, {X0, Y1, u0, v1}, {X1, Y1, u1, v1}};
     static const int idx[6] = {0, 1, 2, 1, 3, 2};
     for (int i = 0; i < 6; i++) {
         o[i] = c[idx[i]];
         o[i].r = (uint8_t)r; o[i].g = (uint8_t)g; o[i].b = (uint8_t)b; o[i].a = 255;
         o[i].tex = tex; o[i].clut = clut; o[i].win = win; o[i].flags = flags; o[i].lim = lim;
+        float *d = deltas + ND * (o - verts + i);
+        d[0] = shift[2]; d[1] = shift[3];
     }
 }
 

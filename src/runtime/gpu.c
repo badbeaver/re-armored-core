@@ -468,6 +468,24 @@ static void hud_narrow(Vtx *v, int anchor) {
     v->hx = (int)floorf(v->fx + 0.5f);
 }
 
+/* A marker's corner (marker.c): as far from the marker's right place as the game drew it
+ * from the wrong one. At 1x the size stays (see hud_anchor). */
+typedef struct { int mx, my, narrow; float x, y, dx, dy; } Marker;
+static int marker_of(Marker *m) {
+    if (!g_pkt_addr || !marker_at(g_pkt_addr, &m->mx, &m->my, &m->x, &m->y, &m->dx, &m->dy, &m->narrow)) return 0;
+    if (S <= 1) m->narrow = 0;
+    if (!use_gl) { m->x = floorf(m->x + 0.5f); m->y = floorf(m->y + 0.5f); }
+    return 1;
+}
+static void marker_move(Vtx *v, const Marker *m) {
+    float x = (float)(v->x - g.off_x - m->mx) * (m->narrow ? 0.75f : 1.0f), y = (float)(v->y - g.off_y - m->my);
+    x += m->x + (float)g.off_x; y += m->y + (float)g.off_y;
+    v->x = (int)floorf(x + 0.5f); v->y = (int)floorf(y + 0.5f);
+    v->fx = x * (float)S; v->fy = y * (float)S;
+    v->hx = (int)floorf(v->fx + 0.5f); v->hy = (int)floorf(v->fy + 0.5f);
+    v->dx = m->dx * (float)S; v->dy = m->dy * (float)S;
+}
+
 /* Thin borders (w hi-res pixels) along a polygon's outer edges, in the edge's own colours
  * and texels: where a neighbour's corner lies on this edge, rounding leaves a crack of a
  * pixel or so, and the border covers it. Straight up/down or sideways, whichever is
@@ -553,7 +571,10 @@ static void polygon(void) {
     for (int k = 0; k < n; k++) v[k].q = qmax > 0 ? v[k].q / qmax : 0;
     p.machine = g_model_depth && machine == n;
     int anchor, tint = 0;
-    if (hud_anchor(&anchor))
+    Marker mk;
+    if (marker_of(&mk))
+        for (int k = 0; k < n; k++) marker_move(&v[k], &mk);
+    else if (hud_anchor(&anchor))
         for (int k = 0; k < n; k++) hud_narrow(&v[k], anchor);
     else if (g_interp_on && use_gl) {
         /* where each vertex was in the previous picture (vertices without a known
@@ -633,7 +654,17 @@ static void polygon(void) {
 
 static void line(Vtx a, Vtx b, int shaded, int semi) {
     int anchor;
-    if (hud_anchor(&anchor)) { hud_narrow(&a, anchor); hud_narrow(&b, anchor); }   /* the radar's square and blips */
+    Marker mk;
+    int marker = marker_of(&mk);
+    if (marker) {
+        /* drawn in native pixels: whole ones from the marker's centre, so that its shape
+         * doesn't change as it moves, and the rest as a shift */
+        float nx = floorf(mk.x), ny = floorf(mk.y), k = mk.narrow ? 0.75f : 1.0f;
+        a.x = (int)(nx + floorf((float)(a.x - g.off_x - mk.mx) * k + 0.5f)) + g.off_x;
+        b.x = (int)(nx + floorf((float)(b.x - g.off_x - mk.mx) * k + 0.5f)) + g.off_x;
+        a.y += (int)ny - mk.my; b.y += (int)ny - mk.my;
+        if (use_gl) glr_shift(floorf((mk.x - nx) * (float)S + 0.5f), floorf((mk.y - ny) * (float)S + 0.5f), mk.dx * (float)S, mk.dy * (float)S);
+    } else if (hud_anchor(&anchor)) { hud_narrow(&a, anchor); hud_narrow(&b, anchor); }   /* the radar's square and blips */
     int dx = b.x - a.x, dy = b.y - a.y;
     int steps = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
     if (abs(dx) >= 1024 || abs(dy) >= 512) return;
@@ -644,6 +675,7 @@ static void line(Vtx a, Vtx b, int shaded, int semi) {
         if (shaded && steps) { r += (b.r - a.r) * i / steps; gg += (b.g - a.g) * i / steps; bb += (b.b - a.b) * i / steps; }
         plot(x, y, rgb15(r, gg, bb), semi, g.semi);
     }
+    if (marker && use_gl) glr_shift(0, 0, 0, 0);
 }
 
 static void rect(void) {
@@ -954,6 +986,7 @@ void gpu_vblank(void) {
     if (tl_frame == tl_at) { FILE *f = fopen("build/vram.bin", "wb"); if (f) { fwrite(vram, 1, sizeof vram, f); fclose(f); } }
     tl_frame++;
     wshud_vblank();
+    marker_vblank();
     g.field ^= 1;
     static const int widths[8] = {256, 320, 512, 640, 368, 384, 368, 384};
     static const int dividers[8] = {10, 8, 5, 4, 7, 7, 7, 7};

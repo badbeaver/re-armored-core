@@ -92,7 +92,8 @@ prints every game store to that address with the function that made it.
 Two more environment variables help testing: `AC_AUTOAIM=1` keeps the player facing
 the enemy, so a script holding fire wins the first mission and reaches the garage
 (about frame 6300 with the README's press sequence; `tools/save_test.sh OUTDIR [options]`
-plays mission 1, saves in the garage and checks the card), and `AC_GPULOG=N[:COUNT]` logs every GPU
+plays mission 1, saves in the garage and checks the card; a number above 1 is the frame it
+stops at), and `AC_GPULOG=N[:COUNT]` logs every GPU
 command of video frames N to N+COUNT-1 to stderr and saves VRAM to `build/vram.bin` at frame N.
 `AC_WS_FROM=N` turns widescreen on only from frame N, to compare one game state both ways. `AC_PERF=1` prints the
 emulation time per frame (every 100 frames), and `AC_OVERLAY_SHOT=FRAME[:TAB]` (window mode)
@@ -141,7 +142,9 @@ Graphics (`[graphics]` in the ini):
   picture only every 2-3 video frames (about 20 per second). On the frames in between,
   the 3D is shown part of the way to its next position, so motion and camera turns look
   smoother. This shows the game up to one picture (2 video frames) later. The HUD and
-  some 2D effects (flashes, boost glow) still move at the game's rate.
+  some 2D effects (flashes, boost glow) still move at the game's rate. Lock markers stay
+  exactly on their target (in the original they trail behind it when the view turns; with
+  this off they still do).
 - `model_depth` (default on; `gpu` renderer above 1x, needs `subpixel`): parts of ACs, MTs and
   props hide each other by depth. The original only sorts whole polygons, so some parts (the
   boosters on the player's back) blinked out at certain angles.

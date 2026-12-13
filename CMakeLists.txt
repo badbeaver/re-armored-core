@@ -46,6 +46,7 @@ add_library(runtime STATIC
   src/runtime/dma.c src/runtime/gpu.c src/runtime/cdrom.c src/runtime/gte.c
     src/runtime/mdec.c src/runtime/memcard.c src/runtime/spu.c src/runtime/diag.c src/runtime/input.c src/runtime/aim.c src/runtime/host.c src/runtime/glr.c
     src/runtime/wshud.c
+    src/runtime/marker.c
     src/runtime/interp.c
     src/runtime/overlay.cpp)
 target_link_libraries(runtime PUBLIC recomp_game SDL3::SDL3 imgui::imgui)

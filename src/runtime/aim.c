@@ -38,7 +38,9 @@ void aim_rate(float yaw, float pitch) {
     pend_pitch += pitch;
 }
 
+static int vblanks;
 void aim_vblank(void) {
+    vblanks++;
     if (idle_frames < 1000) idle_frames++;
     if (ac_idle < 1000) ac_idle++;
     if (!aim_active()) { pend_yaw = pend_pitch = 0; return; }
@@ -175,11 +177,13 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         ac_idle = 0;
         freeze_begin(obj);
         /* Test aid (AC_AUTOAIM=1): keep the player facing the last enemy AC, so
-         * scripted runs can win fights and reach the garage. */
+         * scripted runs can win fights and reach the garage. A number above 1 is the
+         * frame it stops at. */
         static int autoaim = -1;
         static int16_t ex, ez;
         static int have;
-        if (autoaim < 0) autoaim = getenv("AC_AUTOAIM") != NULL;
+        if (autoaim < 0) { const char *e = getenv("AC_AUTOAIM"); autoaim = e ? atoi(e) : 0; }
+        if (autoaim > 1 && vblanks >= autoaim) autoaim = 0;
         if (autoaim && side(obj) == ENEMY) {
             ex = (int16_t)mem_r16(obj + 8); ez = (int16_t)mem_r16(obj + 12); have = 1;
         }
@@ -209,6 +213,10 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         break;
     case HOOK_HUD: weapon_begin(addr); wshud_begin(addr); break;
     case HOOK_HUDMSG: wshud_begin(addr); break;
+    /* (the allocator's pointer follows the word the packets hook names) */
+    case HOOK_MARKER: marker_begin(c, c->r[4], c->r[4] + 0x10, 1, pkt_cur ? pkt_cur + 4 : 0); break;
+    case HOOK_MARKDOT: marker_begin(c, addr, addr, 0, pkt_cur ? pkt_cur + 4 : 0); break;
+    case HOOK_FLARE: marker_begin(c, c->r[4], c->r[4], 0, pkt_cur ? pkt_cur + 4 : 0); break;
     case HOOK_INTRO: {
         /* skip_intros: the first title sequence after boot starts at the title screen */
         static int seen;
@@ -286,6 +294,7 @@ void rc_hook_exit(Cpu *c, int id) {
     if (id == HOOK_DAMAGE) hit_end();
     if (id == HOOK_HUD) weapon_end();
     if (id == HOOK_HUD || id == HOOK_HUDMSG) wshud_end();
+    if (id == HOOK_MARKER || id == HOOK_MARKDOT || id == HOOK_FLARE) marker_end(c, pkt_cur ? pkt_cur + 4 : 0);
     if (id == HOOK_TILEBOX && box_rec) {
         mem_w16(box_rec + 0x1A, box_top); mem_w16(box_rec + 0x22, box_bottom);
         box_rec = 0;

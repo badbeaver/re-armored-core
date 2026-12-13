@@ -112,3 +112,24 @@ hud ov207 800513F8 8019E014 exit
 packets ov206 80057930 801A65E8 exit
 packets ov207 80057324 8019E010 exit
 packets ov208 8005699C 801AE380 exit
+
+# marker: draws a lock marker (a0 = its record: 0 = off, +C/+E = its place on the screen,
+#      +10 = the target's position). The three kinds: the weapon's (brackets and LOCK), a
+#      missile's (several at once), and a simpler one. The position on the screen is
+#      worked out without the GTE's projection, then approached by a quarter per picture.
+#      marker.c keeps them on the target.
+marker ov206 80052078 exit
+marker ov206 80052384 exit
+marker ov206 800526C8 exit
+marker ov207 80052D44 exit
+marker ov207 80053050 exit
+marker ov207 80053398 exit
+marker ov208 80052394 exit
+marker ov208 800526A0 exit
+marker ov208 800529E8 exit
+# markdot: the same for a small mark without the trailing; GLOBAL = the position
+markdot ov206 800525A8 80041638 exit
+markdot ov207 80053274 *8003A358+30 exit
+markdot ov208 800528C4 *8003A358+30 exit
+# flare: a lamp's glow (a0 = its record, starting with its position), placed the same way
+flare ov206 8005EAF4 exit
