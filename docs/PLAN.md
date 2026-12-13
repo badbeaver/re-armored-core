@@ -504,3 +504,19 @@ splat calls functions (harmless, never called).
   picture), which is inside the second screen buffer: row 251 of 256, hidden by a TV's frame.
   Nothing draws with it. `stray_palette` (gpu.c) keeps such uploads out of the hi-res copy; at
   1x the line is still there, as in the original.
+
+## Linux port
+
+- Ubuntu 26.04 (WSL 2), clang 21. The recompiler gives the same 184 files there. SDL3 and
+  ImGui are built from source (`cmake/linux_libs.cmake`), since vcpkg would build 73 packages.
+  `-fno-strict-aliasing`, as clang-cl behaves.
+- Checks: 1x reference pictures 9 of 9 the same as on Windows; save test at 4x with MSAA and
+  smooth motion gives the same card, and its 79 pictures match up to rounding (at most 0.04%
+  of samples off by more than 8 of 255). X11 and Wayland windows, CRT shader, sound.
+- What Mesa showed that NVIDIA's Windows driver had let pass (all in glr.c):
+  - `gl_ClipDistance` indexed by a variable needs a size in the shader: no picture at all.
+  - Pieces stay cut after `glDisable(GL_CLIP_DISTANCEi)`, so smooth motion had a strip of the
+    later picture at the screen's edge. The shader now switches it (`u_clip`).
+  - Mesa on D3D12 (only in WSL) blends with the colour part of `glBlendColor` where its alpha
+    is asked for; both are set now.
+- Not tried: a real Linux PC with its own AMD, Intel or NVIDIA driver, or a gamepad there.

@@ -4,8 +4,20 @@ project(armored_core_recomp C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
 
-find_package(SDL3 CONFIG REQUIRED)
-find_package(imgui CONFIG REQUIRED)
+if(NOT MSVC)
+  # clang-cl and MSVC never assume that differently typed pointers point at different
+  # memory, and the code was written and tested with that.
+  add_compile_options(-fno-strict-aliasing)
+  # One file that does not depend on the C++ runtime of the PC it was built on.
+  add_link_options(-static-libgcc $<$<LINK_LANGUAGE:CXX>:-static-libstdc++>)
+endif()
+
+if(WIN32)
+  find_package(SDL3 CONFIG REQUIRED)
+  find_package(imgui CONFIG REQUIRED)
+else()
+  include(cmake/linux_libs.cmake)
+endif()
 
 # Watch build (preset clang-cl-watch): every game store can be reported, see
 # AC_WATCH in src/runtime/diag.c. Slower; only for finding game variables.
@@ -49,9 +61,11 @@ target_compile_definitions(player PRIVATE ACRECOMP_PLAYER)
 target_link_libraries(player PRIVATE runtime SDL3::SDL3)
 
 # Copy SDL3.dll next to the executable.
-add_custom_command(TARGET acrecomp POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:acrecomp> $<TARGET_FILE_DIR:acrecomp>
-  COMMAND_EXPAND_LISTS)
+if(WIN32)
+  add_custom_command(TARGET acrecomp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:acrecomp> $<TARGET_FILE_DIR:acrecomp>
+    COMMAND_EXPAND_LISTS)
+endif()
 
 # Gamepad mapping test against an SDL virtual gamepad (no hardware needed).
 add_executable(input_test tests/input_test.c src/runtime/input.c)

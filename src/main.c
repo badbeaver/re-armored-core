@@ -4,8 +4,8 @@
  *   acrecomp --smoke                       init SDL and the runtime, then exit
  *   acrecomp --boot EXE --cue CUE [opts]   run the recompiled game with these files
  *
- * "Armored Core.exe" is the same program without a console window (ACRECOMP_PLAYER);
- * it writes its messages to acrecomp.log.
+ * "Armored Core.exe" ("Armored Core" on Linux) is the same program without a console
+ * window (ACRECOMP_PLAYER); it writes its messages to acrecomp.log.
  *
  *     --headless       no window
  *     --frames N       exit after N video frames
@@ -69,6 +69,16 @@ void input_set_graphics(const char *kv);
 int host_add_press(const char *spec);
 int host_add_ramdump(const char *spec);
 int host_add_aim(const char *spec);
+
+#ifdef ACRECOMP_PLAYER
+static int has_terminal(void) {
+#ifdef _WIN32
+    return 0;
+#else
+    return isatty(2);
+#endif
+}
+#endif
 
 /* Make dir (UTF-8) the working folder, so saves/ and acrecomp.ini are found there. */
 static int enter_folder(const char *dir) {
@@ -170,9 +180,9 @@ int main(int argc, char **argv) {
     char found[1100];
     if (!exe && !cue && !smoke) {
         int got = find_game(found, sizeof found);
-#if defined(_WIN32) && defined(ACRECOMP_PLAYER)
+#ifdef ACRECOMP_PLAYER
         /* no console: keep the messages of this run in a file */
-        if (freopen("acrecomp.log", "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
+        if (!has_terminal() && freopen("acrecomp.log", "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
 #endif
         if (got != 1) {
             host_error(got ? "The disc image in the \"game\" folder could not be read, or it is not the European "

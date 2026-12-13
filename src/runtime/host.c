@@ -64,7 +64,7 @@ static void audio_open(void) {
     if (!g_headless && !g_mute) {
         SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, 44100};
         astream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-        if (astream) SDL_ResumeAudioStreamDevice(astream);
+        if (astream) { SDL_ResumeAudioStreamDevice(astream); fprintf(stderr, "[audio] %s\n", SDL_GetCurrentAudioDriver()); }
         else fprintf(stderr, "[audio] no output device: %s\n", SDL_GetError());
     }
     atexit(host_audio_close);
@@ -152,8 +152,8 @@ void host_video_init(void) {
     win = SDL_CreateWindow("armored-core-recomp", 960, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
     if (!win) { fprintf(stderr, "[host] no window: %s\n", SDL_GetError()); exit(1); }
     if (!glr_init(win)) {
-        fprintf(stderr, "[host] OpenGL 3.3 is needed to show the game\n");
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "armored-core-recomp", "OpenGL 3.3 is needed to show the game. Updating the graphics driver may help.", NULL);
+        fprintf(stderr, "[host] no OpenGL 3.3: %s\n", SDL_GetError());
+        host_error("OpenGL 3.3 is needed to show the game. Updating the graphics driver may help.");
         exit(1);
     }
     if (!g_headless) overlay_init(win, glr_context());

@@ -132,7 +132,7 @@ static int shot_w, shot_h;
 static GLuint cpu_tex;          /* software renderer's frames */
 static int cpu_w, cpu_h;
 static GLuint draw_prog, show_prog, vao, vbo;
-static GLint u_draw_size, u_draw_pass, u_draw_bias, u_show_rect, u_show_src, u_show_smooth;
+static GLint u_draw_size, u_draw_pass, u_draw_bias, u_draw_clip, u_show_rect, u_show_src, u_show_smooth;
 static GLuint draw_fbo(void) { return samples > 1 ? ms_fbo : hi_fbo; }
 static GLuint itp_tex, itp_fbo, itp_rb, itp_ms_fbo;   /* interpolated picture (and its MSAA target) */
 static int itp_w, itp_h, itp_samples, show_itp;
@@ -173,13 +173,13 @@ static const char *DRAW_VS =
     "layout(location=0) in vec2 a_pos; layout(location=1) in vec2 a_uv; layout(location=2) in vec4 a_col;\n"
     "layout(location=3) in uvec4 a_info; layout(location=4) in float a_q; layout(location=5) in uint a_lim;\n"
     "layout(location=7) in float a_iz; layout(location=6) in vec4 a_clip;   /* frame interpolation only (glr_interp) */\n"
-    "uniform vec2 u_size; uniform float u_bias;\n"
+    "uniform vec2 u_size; uniform float u_bias; uniform int u_clip;\n"
     "noperspective out vec2 v_uv; noperspective out vec3 v_col; flat out uvec4 v_info; flat out vec3 v_flat;\n"
-    "noperspective out float v_q; flat out uint v_lim;\n"
+    "noperspective out float v_q; flat out uint v_lim; out float gl_ClipDistance[4];\n"
     "void main() {\n"
     "  gl_Position = vec4(a_pos / u_size * 2.0 - 1.0, a_iz * u_bias / 140000.0 * 2.0 - 1.0, 1.0);\n"
     "  v_uv = a_uv; v_col = a_col.rgb * 255.0; v_flat = a_col.rgb * 255.0; v_info = a_info; v_q = a_q; v_lim = a_lim;\n"
-    "  for (int i = 0; i < 4; i++) gl_ClipDistance[i] = a_clip[i];\n"
+    "  for (int i = 0; i < 4; i++) gl_ClipDistance[i] = u_clip != 0 ? a_clip[i] : 1.0;\n"
     "}\n";
 
 static const char *DRAW_FS =
@@ -387,6 +387,7 @@ int glr_init(SDL_Window *win) {
     u_draw_size = GL(GetUniformLocation)(draw_prog, "u_size");
     u_draw_pass = GL(GetUniformLocation)(draw_prog, "u_pass");
     u_draw_bias = GL(GetUniformLocation)(draw_prog, "u_bias");
+    u_draw_clip = GL(GetUniformLocation)(draw_prog, "u_clip");
     u_show_rect = GL(GetUniformLocation)(show_prog, "u_rect");
     u_show_src = GL(GetUniformLocation)(show_prog, "u_src");
     u_show_smooth = GL(GetUniformLocation)(show_prog, "u_smooth");
@@ -562,10 +563,11 @@ static void set_blend(int mode) {
     if (mode == 0) { GL(Disable)(GL_BLEND); return; }
     GL(Enable)(GL_BLEND);
     switch (mode - 1) {
-    case 0: GL(BlendColor)(0, 0, 0, 0.5f); GL(BlendEquation)(GL_FUNC_ADD); GL(BlendFunc)(GL_CONSTANT_ALPHA, GL_CONSTANT_ALPHA); break;
+    /* only the alpha matters, but WSL's driver (Mesa on D3D12) blends with the colour part */
+    case 0: GL(BlendColor)(0.5f, 0.5f, 0.5f, 0.5f); GL(BlendEquation)(GL_FUNC_ADD); GL(BlendFunc)(GL_CONSTANT_ALPHA, GL_CONSTANT_ALPHA); break;
     case 1: GL(BlendEquation)(GL_FUNC_ADD); GL(BlendFunc)(GL_ONE, GL_ONE); break;
     case 2: GL(BlendEquation)(GL_FUNC_REVERSE_SUBTRACT); GL(BlendFunc)(GL_ONE, GL_ONE); break;
-    default: GL(BlendColor)(0, 0, 0, 0.25f); GL(BlendEquation)(GL_FUNC_ADD); GL(BlendFunc)(GL_CONSTANT_ALPHA, GL_ONE); break;
+    default: GL(BlendColor)(0.25f, 0.25f, 0.25f, 0.25f); GL(BlendEquation)(GL_FUNC_ADD); GL(BlendFunc)(GL_CONSTANT_ALPHA, GL_ONE); break;
     }
 }
 
@@ -963,7 +965,8 @@ static void clip_to(float *c, float x, float y, float closer, const float *scr) 
     c[2] = (scr[2] - x) * closer; c[3] = (scr[3] - y) * closer;
 }
 
-static void clip_on(int on) { for (int i = 0; i < 4; i++) if (on) GL(Enable)(GL_CLIP_DISTANCE0 + i); else GL(Disable)(GL_CLIP_DISTANCE0 + i); }
+/* Switched in the shader: with Mesa (Linux) pieces stay cut after glDisable. */
+static void clip_on(int on) { GL(Uniform1i)(u_draw_clip, on); }
 
 void glr_record_cancel(void) {
     glr_flush();
@@ -1067,6 +1070,8 @@ void glr_interp(float a) {
     GL(BufferSubData)(GL_ARRAY_BUFFER, (GLsizeiptr)n_v * sizeof(GV), (GLsizeiptr)n_v * 4 * sizeof(float), clip);
     GL(VertexAttribPointer)(6, 4, GL_FLOAT, GL_FALSE, 0, (void *)((size_t)n_v * sizeof(GV)));
     GL(EnableVertexAttribArray)(6);
+    for (int i = 0; i < 4; i++) GL(Enable)(GL_CLIP_DISTANCE0 + i);
+    clip_on(0);
     GL(Disable)(GL_SCISSOR_TEST);
     clear_target(0, 0);
     GL(Enable)(GL_SCISSOR_TEST);
@@ -1130,6 +1135,7 @@ void glr_interp(float a) {
         }
     }
     GL(DisableVertexAttribArray)(6);
+    for (int i = 0; i < 4; i++) GL(Disable)(GL_CLIP_DISTANCE0 + i);
     GL(Disable)(GL_SCISSOR_TEST);
     set_blend(0);
     /* where nothing was drawn (a strip at the picture's edge, a gap between moved

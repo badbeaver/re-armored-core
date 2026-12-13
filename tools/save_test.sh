@@ -11,7 +11,9 @@
 # The same timings work at every --scale.
 set -e
 out=$1; shift
-exe=${ACRECOMP:-build/clang-cl/Release/acrecomp.exe}
+exe=build/clang-cl/Release/acrecomp.exe
+[ "$(uname)" = Linux ] && exe=build/linux/Release/acrecomp
+exe=${ACRECOMP:-$exe}
 s=0
 case " $* " in *" --skip-intros 1 "*) s=850 ;; esac
 p() { echo "--press $(( $1 - s )):$2"; }

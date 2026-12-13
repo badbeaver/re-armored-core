@@ -1,7 +1,7 @@
 # armored-core-recomp
 
 A static recompilation of the original PlayStation *Armored Core* (1997) into a
-native Windows (later Linux) executable, with:
+native Windows or Linux executable, with:
 
 - Optional **mouse + keyboard** controls (mouse aim/turn, rebindable keys)
 - **Modern gamepad** support with both analog sticks (SDL3)
@@ -50,7 +50,34 @@ runtime).
 `build\clang-cl\Release\acrecomp.exe` is the same program with a console, for the options below.
 `tools\build.cmd dev` makes the same build in `build\clang-cl-dev`, so it works while the game runs.
 
-Options: `--headless` (no window), `--frames N` (stop after N frames), `--dump FILE.bmp`
+### Linux
+
+Works the same with clang instead of Visual Studio, and without vcpkg: the build downloads
+SDL3 and Dear ImGui itself. On Debian or Ubuntu:
+
+```sh
+sudo apt install clang cmake ninja-build git python3-venv pkg-config \
+  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+  libwayland-dev libxkbcommon-dev libdecor-0-dev libegl-dev libgl-dev \
+  libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -I tools/disc.py extract "game/Armored Core (Europe).cue" build/disc
+.venv/bin/python -I tools/tarc.py extract build/disc/GG/COM/FDAT.T build/fdat
+.venv/bin/python -I tools/make_scene_configs.py build/fdat config/scene
+for c in config/main.yaml config/engine20*.yaml config/scene/*.yaml; do .venv/bin/python -I -m splat split $c; done
+.venv/bin/python -I tools/recompile.py
+tools/build.sh release
+```
+
+This puts `Armored Core` in this folder: one file that finds `game/` like the Windows one. It
+runs on distributions at least as new as the one it was built on, with OpenGL 3.3. Started
+from a terminal it writes its messages there instead of to `acrecomp.log`. The program for
+the options below is `build/linux/Release/acrecomp`. `src/recomp/generated/` is the same on
+both systems, so it can also be copied over instead of made again.
+
+### Options
+
+`--headless` (no window), `--frames N` (stop after N frames), `--dump FILE.bmp`
 (save the last frame), `--shots N` (with `--dump`, also save every Nth frame),
 `--press F:BUTTON` (scripted input for headless tests, e.g. `--press 320:cross`),
 `--turbo` (don't limit to 50 fps), `--saves DIR` (memory card folder, default `saves`),

@@ -28,6 +28,16 @@
       "cacheVariables": {
         "ACRECOMP_WATCH": "ON"
       }
+    },
+    {
+      "name": "linux",
+      "displayName": "Linux: Ninja + clang (x64), used by tools/build.sh",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/build/linux",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
     }
   ],
   "buildPresets": [
@@ -49,6 +59,16 @@
     {
       "name": "watch",
       "configurePreset": "clang-cl-watch",
+      "configuration": "Release"
+    },
+    {
+      "name": "linux-debug",
+      "configurePreset": "linux",
+      "configuration": "Debug"
+    },
+    {
+      "name": "linux-release",
+      "configurePreset": "linux",
       "configuration": "Release"
     }
   ]
