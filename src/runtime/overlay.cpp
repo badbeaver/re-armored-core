@@ -76,7 +76,9 @@ static const struct { const char *name, *help; CrtLook v; } CRT_PRESETS[] = {
     {"Living room TV", "An older TV: curved glass, soft, more glow.", {2, 0.8f, 0.8f, 0.45f, 0.5f, 1.0f}},
     {"PC monitor", "Sharp, almost no lines, a fine dot pattern.", {3, 0.25f, 0.8f, 0.1f, 0.15f, 0.2f}},
     {"Light touch", "Visible lines, but little pattern and glow.", {2, 0.7f, 0.25f, 0.1f, 0.0f, 0.6f}},
+    {"Beaver's CRT Preset", "Sharp, with soft lines and a faint stripe pattern.", {1, 0.6f, 0.2f, 0.1f, 0.0f, 0.2f}},
 };
+enum { CRT_OFF = -1, CRT_BEAVER = 5 };
 static const int N_CRT = (int)(sizeof CRT_PRESETS / sizeof CRT_PRESETS[0]);
 
 static CrtLook crt_now(void) { return {g_crt_mask, g_crt_scanlines, g_crt_mask_strength, g_crt_glow, g_crt_curve, g_crt_soft}; }
@@ -198,7 +200,117 @@ static void slider(const char *label, const char *sec, const char *key, float de
     }
 }
 
+/* At 1x and with the software renderer nothing of the graphics card's copy is shown: put the
+ * last plain picture behind the menu. */
+static void change_scale(int scale) {
+    gpu_set_scale(scale);
+    if (!g_gpu_renderer || gpu_scale() <= 1) host_reshow();
+}
+
+/* ---- graphics presets ---- */
+/* The settings a preset sets, with their defaults. Not who draws the picture or fullscreen:
+ * those depend on the PC. The CRT shader is kept apart (crt). */
+static const struct { const char *sec, *key, *def; } GFX_KEYS[] = {
+    {"graphics", "resolution_scale", "3"}, {"graphics", "antialias", "4x"}, {"graphics", "filter", "linear"},
+    {"graphics", "widescreen", "false"}, {"graphics", "full_detail", "true"}, {"graphics", "subpixel", "true"},
+    {"graphics", "perspective", "true"}, {"graphics", "smooth_motion", "true"}, {"graphics", "double_sided", "true"},
+    {"graphics", "model_depth", "true"}, {"graphics", "smooth_textures", "false"}, {"graphics", "smooth_menus", "false"},
+    {"graphics", "smooth_text", "false"}, {"options", "hide_logo_shadow", "false"},
+};
+static const int N_GFX_KEYS = (int)(sizeof GFX_KEYS / sizeof GFX_KEYS[0]);
+
+/* The values in GFX_KEYS' order, and the CRT preset used (CRT_OFF: no shader). */
+static const struct { const char *name, *help, *v[N_GFX_KEYS]; int crt; } GFX_PRESETS[] = {
+    {"Original PS1", "The picture as the PlayStation drew it: 320x256, 4:3,\nwithout any of the improvements.",
+     {"1", "off", "nearest", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false"}, CRT_OFF},
+    {"Standard", "What the game starts with the first time.",
+     {"3", "4x", "linear", "false", "true", "true", "true", "true", "true", "true", "false", "false", "false", "false"}, CRT_OFF},
+    {"Beaver's preset", "8x resolution, widescreen, smooth motion and\nthe CRT shader with Beaver's CRT Preset.",
+     {"8", "off", "nearest", "true", "true", "true", "true", "true", "true", "true", "false", "false", "false", "true"}, CRT_BEAVER},
+};
+static const int N_GFX = (int)(sizeof GFX_PRESETS / sizeof GFX_PRESETS[0]);
+
+static const char *gfx_value(int k) {   /* as it is now; yes/no settings always "true" or "false" */
+    const char *d = GFX_KEYS[k].def;
+    if (!strcmp(d, "true") || !strcmp(d, "false")) return ini_bool(GFX_KEYS[k].sec, GFX_KEYS[k].key, d[0] == 't') ? "true" : "false";
+    return input_ini_get(GFX_KEYS[k].sec, GFX_KEYS[k].key, d);
+}
+
+static int gfx_preset_now(void) {       /* -1: the player's own mix */
+    int crt = g_crt ? crt_preset_of(crt_now()) : CRT_OFF;
+    for (int i = 0; i < N_GFX; i++) {
+        if ((g_crt != 0) != (GFX_PRESETS[i].crt != CRT_OFF) || crt != GFX_PRESETS[i].crt) continue;
+        int k = 0;
+        while (k < N_GFX_KEYS && !SDL_strcasecmp(gfx_value(k), GFX_PRESETS[i].v[k])) k++;
+        if (k == N_GFX_KEYS) return i;
+    }
+    return -1;
+}
+
+static void gfx_apply(const char *const *v, const CrtLook *crt) {
+    for (int k = 0; k < N_GFX_KEYS; k++) input_ini_set(GFX_KEYS[k].sec, GFX_KEYS[k].key, v[k]);
+    input_ini_set("graphics", "crt", crt ? "true" : "false");
+    if (crt) {                          /* else its sliders stay as they are */
+        CrtLook now = crt_now();
+        if (crt_preset_of(now) < 0) crt_keep_own(now);
+        crt_apply(*crt);
+    }
+    input_reload();
+    change_scale(g_render_scale);
+}
+
+/* As with the CRT shader's presets, the player's own mix is kept when a preset replaces it
+ * (graphics_own: the values of GFX_KEYS, then the CRT shader on/off and its look). */
+static void gfx_keep_own(void) {
+    char s[256] = "";
+    for (int k = 0; k < N_GFX_KEYS; k++) { SDL_strlcat(s, gfx_value(k), sizeof s); SDL_strlcat(s, " ", sizeof s); }
+    CrtLook c = crt_now();
+    size_t n = strlen(s);
+    snprintf(s + n, sizeof s - n, "%d %d %.2f %.2f %.2f %.2f %.2f", g_crt != 0, c.mask, c.scanlines, c.strength, c.glow, c.curve, c.soft);
+    input_ini_set("graphics", "graphics_own", s);
+}
+
+static bool gfx_own(bool apply) {       /* false: none kept */
+    char s[256], *rest = nullptr;
+    const char *v[N_GFX_KEYS];
+    CrtLook c = {};
+    int on = 0;
+    SDL_strlcpy(s, input_ini_get("graphics", "graphics_own", ""), sizeof s);
+    for (int k = 0; k < N_GFX_KEYS; k++)
+        if (!(v[k] = SDL_strtok_r(k ? nullptr : s, " ", &rest))) return false;
+    if (!rest || sscanf(rest, "%d %d %f %f %f %f %f", &on, &c.mask, &c.scanlines, &c.strength, &c.glow, &c.curve, &c.soft) != 7 ||
+        c.mask < 0 || c.mask > 3) return false;
+    if (apply) gfx_apply(v, on ? &c : nullptr);
+    return true;
+}
+
+static void gfx_pick(int i) {
+    if (gfx_preset_now() < 0) gfx_keep_own();
+    gfx_apply(GFX_PRESETS[i].v, GFX_PRESETS[i].crt == CRT_OFF ? nullptr : &CRT_PRESETS[GFX_PRESETS[i].crt].v);
+}
+
+static void gfx_presets(void) {
+    int cur = gfx_preset_now();
+    bool open = ImGui::BeginCombo("Preset", cur < 0 ? "My own" : GFX_PRESETS[cur].name);
+    if (!open) {
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Changes the settings below and the CRT tab at once.\nYour own settings are kept and can be picked again.");
+        return;
+    }
+    for (int i = 0; i < N_GFX; i++) {
+        if (ImGui::Selectable(GFX_PRESETS[i].name, i == cur) && i != cur) gfx_pick(i);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", GFX_PRESETS[i].help);
+    }
+    if (cur < 0) ImGui::Selectable("My own", true);
+    else if (gfx_own(false)) {
+        if (ImGui::Selectable("My own", false)) gfx_own(true);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Your last own settings.");
+    }
+    ImGui::EndCombo();
+}
+
 static void tab_graphics(void) {
+    gfx_presets();
+    ImGui::Separator();
     int scale = gpu_scale();
     ImGui::TextWrapped("Internal resolution: the 3D is drawn at this multiple of 320x256. Higher is sharper%s.",
                        g_gpu_renderer ? "" : " and uses more CPU");
@@ -206,7 +318,7 @@ static void tab_graphics(void) {
         char v[8];
         snprintf(v, sizeof v, "%d", scale);
         set_and_reload("graphics", "resolution_scale", v);
-        gpu_set_scale(scale);
+        change_scale(scale);
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(%dx%d)", 320 * scale, 256 * scale);
@@ -214,8 +326,7 @@ static void tab_graphics(void) {
     const char *renderers[] = {"Graphics card (OpenGL)", "Software (CPU)"};
     if (ImGui::Combo("Renderer", &renderer, renderers, 2)) {
         set_and_reload("graphics", "renderer", renderer ? "software" : "gpu");
-        gpu_set_scale(g_render_scale);
-        if (!g_gpu_renderer) host_reshow();
+        change_scale(g_render_scale);
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Who draws the sharper picture. Both give the same result;\nthe graphics card is much faster at high scales.");

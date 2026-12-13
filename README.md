@@ -121,6 +121,10 @@ change is saved to `acrecomp.ini` at once and takes effect immediately. The ini 
 with the defaults on first run) can also be edited by hand; comments are kept either way.
 
 Graphics (`[graphics]` in the ini):
+- The Graphics tab of the settings (F1) starts with a list of presets that set everything below
+  and the CRT shader at once: Original PS1 (no improvements), Standard (the defaults) and
+  Beaver's preset. Your own mix is kept (`graphics_own`) when you pick one and is in the list
+  as "My own". The renderer and fullscreen stay as they are.
 - `resolution_scale` (default 3): the 3D is drawn at this multiple of 320x256, with exact
   vertex positions, so edges, shading and texture mapping are sharp at any window size.
   2D (menus, HUD, text) keeps its pixels.
