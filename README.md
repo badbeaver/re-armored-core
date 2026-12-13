@@ -111,8 +111,8 @@ are timed for the full intro),
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
 for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps repeating.
 
-Memory cards are 128 KB raw `.mcd` images (`saves/card1.mcd`, created blank on first
-run; put a `card2.mcd` next to it to use slot 2). They work in other emulators too.
+Memory cards are 128 KB raw `.mcd` images (`saves/card1.mcd` and `card2.mcd`, slots 1
+and 2 in the game, 15 saves each; a missing one is created blank). They work in other emulators too.
 
 ## Settings
 Press **F1** (or Start + Select together on a gamepad) for the settings overlay: graphics,

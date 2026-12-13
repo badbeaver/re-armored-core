@@ -2,8 +2,8 @@
  *
  * Each slot is a standard 128 KB raw card image (the ".mcd" format other
  * emulators use), kept in the saves folder as card1.mcd / card2.mcd and written
- * back after every change. Slot 1 is always inserted (a blank formatted card is
- * created on first use); slot 2 is inserted only if its file exists.
+ * back after every change. Both are always inserted: a blank formatted card is created
+ * where the file is missing. (One that isn't a card image is left alone, its slot empty.)
  *
  * Two interfaces are covered:
  *  - libcard's low-level calls (_card_info, _card_load, _card_read, _card_write),
@@ -100,10 +100,10 @@ void memcard_init(const char *dir) {
             present[s] = fread(card[s], 1, CARD_SIZE, f) == CARD_SIZE;
             fclose(f);
             if (!present[s]) fprintf(stderr, "[card] %s is not a 128 KB card image; slot %d left empty\n", card_path[s], s + 1);
-        } else if (s == 0) {
-            format_card(card[0]);
-            present[0] = 1;
-            card_changed(0);
+        } else {
+            format_card(card[s]);
+            present[s] = 1;
+            card_changed(s);
         }
         if (present[s]) fprintf(stderr, "[card] slot %d: %s\n", s + 1, card_path[s]);
     }
