@@ -28,6 +28,7 @@ typedef struct {
     int32_t env_wait;
     int32_t out;            /* last output (for pitch modulation of the next voice) */
     uint8_t block_flags;
+    uint8_t kind;           /* VOL_MUSIC or VOL_EFFECTS */
 } Voice;
 static Voice v[NVOICES];
 
@@ -52,7 +53,12 @@ static int32_t rev_out_l, rev_out_r;
 /* CD audio input (XA), already resampled to 44.1 kHz stereo */
 #define XA_RING 32768
 static int16_t xa_ring[XA_RING][2];
+static uint8_t xa_kind[XA_RING];   /* which of the player's volumes each sample follows */
 static uint32_t xa_rd, xa_wr;
+
+/* The player's volumes, applied on top of the game's own where nothing the game can read
+ * sees them. Squared: loudness then follows the slider evenly. 0x8000 = unchanged. */
+static int32_t gain(int kind) { return g_volume[kind] * g_volume[kind] * 0x8000 / 10000; }
 
 /* host output */
 #define OUT_CHUNK 1024
@@ -148,8 +154,18 @@ static void decode_block(Voice *vc) {
     check_irq(vc->addr, 16);
 }
 
+/* Menu and garage music is sequenced: its notes are SPU voices like the effects. The game's
+ * sound library notes per voice which sequence plays on it, 21h for single sounds. */
+#define VOICE_SEQ 0x80040FAEu     /* main; 52 bytes per voice */
+static int voice_kind(int n) {
+    uint16_t seq;
+    memcpy(&seq, mem_ptr(VOICE_SEQ + (uint32_t)n * 52), 2);
+    return seq == 0x21 ? VOL_EFFECTS : VOL_MUSIC;
+}
+
 static void key_on(int n) {
     Voice *vc = &v[n];
+    vc->kind = (uint8_t)voice_kind(n);
     vc->addr = (uint32_t)REG(0x1F801C06 + n * 16) * 8;
     vc->repeat = (uint32_t)REG(0x1F801C0E + n * 16) * 8;
     vc->counter = 0; vc->pos = 0;
@@ -267,7 +283,8 @@ static void sample(void) {
     uint32_t pmon = (REG(0x1F801D90) | ((uint32_t)REG(0x1F801D92) << 16)) & ~1u;
     uint32_t non = REG(0x1F801D94) | ((uint32_t)REG(0x1F801D96) << 16);
     uint32_t eon = REG(0x1F801D98) | ((uint32_t)REG(0x1F801D9A) << 16);
-    int32_t sum_l = 0, sum_r = 0, rev_l = 0, rev_r = 0;
+    int32_t sum_l = 0, sum_r = 0, rev_l = 0, rev_r = 0, all = gain(VOL_ALL);
+    const int32_t note[2] = {gain(VOL_MUSIC), gain(VOL_EFFECTS)};
     noise_tick();
 
     for (int n = 0; n < NVOICES; n++) {
@@ -281,7 +298,7 @@ static void sample(void) {
         int32_t vl = volume(REG(0x1F801C00 + n * 16), &voice_sweep[n][0]);
         int32_t vr = volume(REG(0x1F801C02 + n * 16), &voice_sweep[n][1]);
         REG(0x1F801E00 + n * 4) = (uint16_t)vl; REG(0x1F801E02 + n * 4) = (uint16_t)vr;
-        int32_t l = mul(s, vl), r = mul(s, vr);
+        int32_t own = note[vc->kind == VOL_EFFECTS], l = mul(mul(s, vl), own), r = mul(mul(s, vr), own);
         sum_l += l; sum_r += r;
         if ((eon >> n) & 1) { rev_l += l; rev_r += r; }
         if (n == 1) capture(0x800, s);
@@ -302,12 +319,18 @@ static void sample(void) {
     }
 
     /* CD audio */
-    int32_t cd_l = 0, cd_r = 0;
-    if (xa_rd != xa_wr) { cd_l = xa_ring[xa_rd % XA_RING][0]; cd_r = xa_ring[xa_rd % XA_RING][1]; xa_rd++; }
+    int32_t cd_l = 0, cd_r = 0, cd_gain = 0x8000;
+    if (xa_rd != xa_wr) {
+        int kind = xa_kind[xa_rd % XA_RING];
+        if (kind != VOL_ALL) cd_gain = gain(kind);
+        cd_l = xa_ring[xa_rd % XA_RING][0]; cd_r = xa_ring[xa_rd % XA_RING][1];
+        xa_rd++;
+    }
     capture(0x000, cd_l);
     capture(0x400, cd_r);
     if (cnt & 1) {
         int32_t l = mul(cd_l, (int16_t)REG(0x1F801DB0)), r = mul(cd_r, (int16_t)REG(0x1F801DB2));
+        l = mul(l, cd_gain); r = mul(r, cd_gain);
         sum_l += l; sum_r += r;
         if (cnt & 4) { rev_l += l; rev_r += r; }
     }
@@ -323,8 +346,8 @@ static void sample(void) {
     if (!(cnt & 0x4000)) out_l = out_r = 0;     /* mute */
     if (!(cnt & 0x8000)) out_l = out_r = 0;     /* SPU disabled */
 
-    out_buf[out_n * 2] = (int16_t)clamp16(out_l);
-    out_buf[out_n * 2 + 1] = (int16_t)clamp16(out_r);
+    out_buf[out_n * 2] = (int16_t)clamp16(mul(out_l, all));
+    out_buf[out_n * 2 + 1] = (int16_t)clamp16(mul(out_r, all));
     if (++out_n == OUT_CHUNK) { host_audio_push(out_buf, out_n); out_n = 0; }
 }
 
@@ -345,7 +368,7 @@ void spu_flush(void) {
 /* ---- XA input ------------------------------------------------------------------------- */
 
 /* Stereo 16-bit samples at `rate` Hz, resampled (linear) to 44.1 kHz. */
-void spu_xa_push(const int16_t *lr, int frames, int rate) {
+void spu_xa_push(const int16_t *lr, int frames, int rate, int kind) {
     static uint32_t phase;          /* 16.16 position */
     static int16_t prev[2];
     uint32_t step = (uint32_t)(((uint64_t)rate << 16) / 44100);
@@ -354,6 +377,7 @@ void spu_xa_push(const int16_t *lr, int frames, int rate) {
         uint32_t f = phase & 0xFFFF;
         for (int c = 0; c < 2; c++)
             xa_ring[xa_wr % XA_RING][c] = (int16_t)(prev[c] + (((int32_t)lr[i * 2 + c] - prev[c]) * (int32_t)f >> 16));
+        xa_kind[xa_wr % XA_RING] = (uint8_t)kind;
         xa_wr++;
         phase += step;
         while (phase >= 0x10000 && i < frames) { prev[0] = lr[i * 2]; prev[1] = lr[i * 2 + 1]; i++; phase -= 0x10000; }

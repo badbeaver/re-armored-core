@@ -98,7 +98,10 @@ void spu_dma_write(uint32_t w);
 uint32_t spu_dma_read(void);
 void spu_catch_up(void);
 void spu_flush(void);
-void spu_xa_push(const int16_t *lr, int frames, int rate);
+/* The player's volumes (Sound tab), 0-100 each. Movies follow VOL_ALL only. */
+enum { VOL_ALL, VOL_MUSIC, VOL_VOICES, VOL_EFFECTS, N_VOLUMES };
+extern int g_volume[N_VOLUMES];
+void spu_xa_push(const int16_t *lr, int frames, int rate, int kind);   /* kind: which volume */
 void spu_xa_reset(void);
 void host_audio_push(const int16_t *stereo, int frames);
 void host_audio_close(void);

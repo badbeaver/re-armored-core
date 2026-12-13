@@ -520,3 +520,15 @@ splat calls functions (harmless, never called).
   - Mesa on D3D12 (only in WSL) blends with the colour part of `glBlendColor` where its alpha
     is asked for; both are set now.
 - Not tried: a real Linux PC with its own AMD, Intel or NVIDIA driver, or a gamepad there.
+
+## Volumes (spu.c, Sound tab)
+
+- Music is of two kinds. In missions it is streamed (`BGM00/01.XA`), in the menus and garage
+  it is sequenced and its notes are SPU voices like the effects.
+- Streamed: on this disc all music is stereo and all speech (`CPU*.XA`, `TALK*.XA`) mono; the
+  movies (LBA from 130930) are stereo too and follow the overall volume only.
+- Sequenced: the sound library keeps 52 bytes per voice; the halfword at 80040FAE + 52 * voice
+  is 21h for a single sound (SsUtKeyOn, 80021544), else the sequence. Read at key-on.
+- Gain is the square of the slider. It is applied after everything the game can read back,
+  so emulation is unaffected: pictures the same, and at 100% the sound is byte for byte as
+  before. Checked by recording menus, garage, briefing and two missions with each kind alone.

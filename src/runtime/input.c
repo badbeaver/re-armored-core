@@ -61,6 +61,7 @@ void aim_rate(float yaw, float pitch);
 int g_pause_unfocused = 1;
 int g_hide_logo_shadow = 0;
 int g_invincible, g_freeze_enemies;   /* debug settings (aim.c) */
+int g_volume[N_VOLUMES] = {100, 100, 100, 100};   /* Sound tab (spu.c) */
 int g_render_scale = 3;      /* internal resolution (1 = original 320x256) */
 int g_linear_filter = 1;     /* smooth scaling to the window */
 int g_widescreen = 0;        /* 16:9 hack (GTE projection narrowed) */
@@ -192,6 +193,13 @@ MENU_KEYS_INI
 "# F11 or Alt+Enter toggles\n"
 "fullscreen = false\n"
 "\n"
+"[sound]\n"
+"# 0 to 100, on top of the game's own sound options. Movies follow volume only.\n"
+"volume = 100\n"
+"music = 100\n"
+"voices = 100\n"
+"effects = 100\n"
+"\n"
 "[debug]\n"
 "# for testing: hits don't lower the player's armour; enemies stand still and don't shoot\n"
 "invincible = false\n"
@@ -277,9 +285,17 @@ static void bind(const char *section, char *k, char *v) {
         else if (!strcmp(k, "crt_curve")) g_crt_curve = unit(v);
         else if (!strcmp(k, "model_depth")) g_model_depth = on;
         else if (!strcmp(k, "crt_softness")) g_crt_soft = unit(v);
-        else if (!strcmp(k, "crt_custom") || !strcmp(k, "crt_own")) {}   /* overlay.cpp: the player's own values, kept while a preset is used */
+        else if (!strcmp(k, "crt_custom") || !strcmp(k, "crt_own") || !strcmp(k, "graphics_own")) {}   /* overlay.cpp: the player's own values, kept while a preset is used */
         else if (!strcmp(k, "crt_detail")) g_crt_soft = 1 - unit(v);   /* old name: the reverse */
         else fprintf(stderr, "[input] unknown graphics setting '%s'\n", k);
+        return;
+    }
+    if (!strcmp(section, "sound")) {
+        static const char *const names[N_VOLUMES] = {"volume", "music", "voices", "effects"};
+        int x = SDL_atoi(v);
+        for (int i = 0; i < N_VOLUMES; i++)
+            if (!strcmp(k, names[i])) { g_volume[i] = x < 0 ? 0 : x > 100 ? 100 : x; return; }
+        fprintf(stderr, "[input] unknown sound setting '%s'\n", k);
         return;
     }
     if (!strcmp(section, "debug")) {
@@ -508,6 +524,7 @@ void input_reload(void) {
     SDL_strlcpy(proportional_axes, "rightx righty", sizeof proportional_axes);
     g_mouse_sens = 1.0f; g_mouse_invert = 0; g_pause_unfocused = 1; g_hide_logo_shadow = 0; g_skip_intros = 1; g_language = -1;
     g_invincible = g_freeze_enemies = 0;
+    for (int i = 0; i < N_VOLUMES; i++) g_volume[i] = 100;
     if (ini_file[0]) input_init(ini_file);
 }
 
@@ -635,11 +652,12 @@ int input_ini_keys_for(const char *section, const char *button, char (*keys_out)
     return n;
 }
 
-/* --set KEY=VALUE (tests): a [graphics] setting, or debug.KEY=VALUE; headless runs don't read the ini */
+/* --set KEY=VALUE (tests): a [graphics] setting, or debug.KEY=VALUE or sound.KEY=VALUE; headless runs don't read the ini */
 void input_set_graphics(const char *kv) {
     char k[64], v[64];
     if (sscanf(kv, "%63[^=]=%63s", k, v) == 2) {
-        int debug = !strncmp(k, "debug.", 6);
-        bind(debug ? "debug" : "graphics", k + (debug ? 6 : 0), v);
+        if (!strncmp(k, "debug.", 6)) bind("debug", k + 6, v);
+        else if (!strncmp(k, "sound.", 6)) bind("sound", k + 6, v);
+        else bind("graphics", k, v);
     }
 }

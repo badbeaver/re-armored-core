@@ -41,8 +41,10 @@ static int32_t xa_hist[2][2];
 
 static const int32_t xa_k0[4] = {0, 60, 115, 98}, xa_k1[4] = {0, 0, -52, -55};
 
+#define MOVIES_LBA 130930
+
 /* Decode one Form 2 XA audio sector (18 sound groups) and hand it to the SPU. */
-static void xa_decode(const uint8_t *s) {
+static void xa_decode(const uint8_t *s, uint32_t lba) {
     uint8_t coding = s[19];
     int stereo = coding & 1, rate = (coding & 4) ? 18900 : 37800, eight = (coding & 0x10) != 0;
     if (eight) return; /* 8-bit XA: not used by this game */
@@ -80,7 +82,8 @@ static void xa_decode(const uint8_t *s) {
         out[i * 2] = (int16_t)(ol > 32767 ? 32767 : ol < -32768 ? -32768 : ol);
         out[i * 2 + 1] = (int16_t)(or_ > 32767 ? 32767 : or_ < -32768 ? -32768 : or_);
     }
-    spu_xa_push(out, frames, rate);
+    /* on this disc all music is stereo and all speech mono; the movies (GG/STR) lie behind both */
+    spu_xa_push(out, frames, rate, lba >= MOVIES_LBA ? VOL_ALL : stereo ? VOL_MUSIC : VOL_VOICES);
 }
 
 /* queued interrupts: delivered one at a time, each after the previous is acked */
@@ -214,7 +217,7 @@ void cdrom_event(void) {
         read_lba++;
         if (is_audio) {
             int match = !(mode & 0x08) || (sector[16] == filter_file && sector[17] == filter_chan);
-            if (match) xa_decode(sector);
+            if (match) xa_decode(sector, read_lba - 1);
         } else {
             stat = 0x22;
             if (secq_n == SECQ) { secq_head = (secq_head + 1) % SECQ; secq_n--; } /* overrun */

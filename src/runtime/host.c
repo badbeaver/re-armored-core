@@ -371,7 +371,7 @@ static void redraw(void) {
 }
 
 /* Test aid: AC_OVERLAY_SHOT=FRAME[:TAB] opens the settings at FRAME (on tab
- * 0-4, 5: CRT, 6: Debug; -1: only the game picture, without the settings), saves the window to
+ * 0-4, 5: CRT, 6: Debug, 7: Sound; -1: only the game picture, without the settings), saves the window to
  * build/overlay.bmp and exits. */
 static void overlay_shot(void) {
     static int at = -2, tab;

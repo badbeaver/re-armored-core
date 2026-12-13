@@ -6,6 +6,7 @@
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_opengl3.h>
+#include <initializer_list>
 #include <stdio.h>
 #include <string.h>
 
@@ -396,6 +397,28 @@ static void tab_crt(void) {
     ImGui::EndDisabled();
 }
 
+static void volume_slider(const char *label, const char *key, const char *help) {
+    int v = SDL_atoi(input_ini_get("sound", key, "100"));
+    if (ImGui::SliderInt(label, &v, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+        char s[8];
+        snprintf(s, sizeof s, "%d", v);
+        set_and_reload("sound", key, s);
+    }
+    if (help && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", help);
+}
+
+static void tab_sound(void) {
+    ImGui::TextWrapped("These come on top of the game's own sound options. You will hear the change when you resume.");
+    volume_slider("Overall volume", "volume", "Everything, movies included.");
+    volume_slider("Music", "music", nullptr);
+    volume_slider("Voices", "voices", "Radio messages, briefings and other speech.");
+    volume_slider("Sound effects", "effects", nullptr);
+    if (ImGui::Button("All to 100%")) {
+        for (const char *key : {"volume", "music", "voices", "effects"}) input_ini_set("sound", key, "100");
+        input_reload();
+    }
+}
+
 static void tab_controls(void) {
     ImGui::TextWrapped("Click + and press a key or gamepad control to add it; click a binding to remove it. Esc cancels. "
                        "Outside missions (menus, garage, pause screen) the keyboard uses the \"Keys in menus\" column.");
@@ -529,6 +552,7 @@ extern "C" void overlay_draw(void) {
     if (ImGui::BeginTabBar("tabs")) {
         if (ImGui::BeginTabItem("Graphics", nullptr, select_tab == 0 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_graphics(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("CRT", nullptr, select_tab == 5 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_crt(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Sound", nullptr, select_tab == 7 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_sound(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Controls", nullptr, select_tab == 1 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_controls(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Mouse", nullptr, select_tab == 2 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_mouse(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Gamepad", nullptr, select_tab == 3 ? ImGuiTabItemFlags_SetSelected : 0)) { tab_gamepad(); ImGui::EndTabItem(); }
