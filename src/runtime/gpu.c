@@ -734,7 +734,9 @@ static void fill(void) {
     if (gaps && aim_in_mission() && w >= 320 && h >= 200) c = 0x7C1F;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) *pix(x0 + x, y0 + y) = c;
-    if (use_gl) { glr_dirty(x0, y0, x0 + w - 1, y0 + h - 1); glr_fill(x0, y0, w, h, c); }
+    if (use_gl) { glr_dirty(x0, y0, x0 + w - 1, y0 + h - 1); glr_fill(x0, y0, w, h, c); 
+        if (g_map == 2) glr_wide_begin();   /* the area map, like a menu */
+    }
     if (hv)
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {

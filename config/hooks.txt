@@ -131,5 +131,11 @@ marker ov208 800529E8 exit
 markdot ov206 800525A8 80041638 exit
 markdot ov207 80053274 *8003A358+30 exit
 markdot ov208 800528C4 *8003A358+30 exit
+# map: the area map (Select in a mission): runs until it is closed, and neither the HUD nor
+#      the ACs are updated meanwhile. Tells the host that this is still the mission, to be
+#      shown 16:9 like the menus. Engines 207/208 have no map.
+map ov206 8008DD64 exit
+# mapdraw: draws one picture of it (when the map opens, one more of the mission is drawn first)
+mapdraw ov206 8008DA78
 # flare: a lamp's glow (a0 = its record, starting with its position), placed the same way
 flare ov206 8005EAF4 exit

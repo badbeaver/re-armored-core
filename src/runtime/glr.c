@@ -927,7 +927,11 @@ void glr_record(int y, const GlrCamera *cam) {
     if (!ready || !S) { rec = NULL; return; }
     glr_flush();
     rec_seq++;
-    if (y < 0) { rec = NULL; return; }
+    if (y < 0) {   /* a picture that isn't recorded (the area map): older ones are no longer what is shown */
+        for (int k = 0; k < 3; k++) recs[k].valid = 0;
+        rec = NULL;
+        return;
+    }
     rec = &recs[0];
     for (int k = 1; k < 3; k++) if (recs[k].seq < rec->seq) rec = &recs[k];   /* the oldest */
     rec->seq = rec_seq;

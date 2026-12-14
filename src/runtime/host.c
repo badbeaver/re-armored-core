@@ -216,6 +216,19 @@ void host_reshow(void) {
     if (glr_ready() && frame_rgba) glr_frame_rgba(frame_rgba, last_w, last_h);
 }
 
+/* Missions are 16:9 by narrowing the 3D (gte.c), menus by narrowing the finished picture
+ * (glr.c). The area map is part of a mission but flat text and lines around a small model:
+ * shown like a menu, where that works (not at 1x nor in the software renderer). */
+void ws_update(void) {
+    /* AC_WS_FROM=N (tests): widescreen only from frame N, to compare one game state both ways */
+    static int ws_from = -2;
+    if (ws_from == -2) { const char *e = getenv("AC_WS_FROM"); ws_from = e ? atoi(e) : 0; }
+    int on = g_widescreen && frame_count >= ws_from;
+    int map_menu = g_map == 2 && g_gpu_renderer && glr_ready() && gpu_scale() > 1;
+    g_ws_now = on && !map_menu && (g_map || aim_in_mission() || wshud_recent());
+    g_wide_menus = on && !g_ws_now;
+}
+
 /* rows[j]: VRAM line shown on output line j, or -1 for black. Output columns
  * [x_skip, x_skip + x_count) show VRAM from column x; the rest are black. */
 void host_present(const uint16_t *base, int stride, const int *rows, int x, int x_skip, int x_count,
@@ -250,14 +263,9 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
     }
     last_w = w; last_h = h;
     spu_catch_up();
-    frame_ws = g_ws_now || (g_gl_frame && glr_frame_wide());   /* (menus) */
+    frame_ws = g_ws_now || (g_map && g_wide_menus) || (g_gl_frame && glr_frame_wide());   /* (menus) */
     aim_vblank();
-    {   /* AC_WS_FROM=N (tests): widescreen only from frame N, to compare one game state both ways */
-        static int ws_from = -2;
-        if (ws_from == -2) { const char *e = getenv("AC_WS_FROM"); ws_from = e ? atoi(e) : 0; }
-        g_ws_now = g_widescreen && frame_count >= ws_from && (aim_in_mission() || wshud_recent());
-        g_wide_menus = g_widescreen && frame_count >= ws_from && !g_ws_now;
-    }
+    ws_update();
     for (int i = 0; i < n_aims; i++)
         if (frame_count >= aims[i].frame && frame_count < aims[i].frame + aims[i].n) aim_mouse(aims[i].dx, aims[i].dy);
     frame_count++;

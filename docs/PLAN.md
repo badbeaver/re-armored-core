@@ -547,3 +547,14 @@ splat calls functions (harmless, never called).
   facility: only the markers differ; smooth motion off in 4:3 gives the same pictures as
   before, and the save test's card is the same. Not seen in a test: the lamp glow, and the
   markers of engines 207/208 (same code, other addresses).
+
+## Area map in 16:9
+
+- Select in a mission runs 206 8008DD64 until it is pressed again; neither HUD nor ACs are
+  updated, so the map was taken for a screen outside missions and shown 4:3. Hooks `map` and
+  `mapdraw` (8008DA78, one picture) now say it is open, and its pictures are widened like the
+  menus' (glr.c), so text keeps its shape and more of the map shows at the sides. One more mission
+  picture is built after the map opens: the switch waits for the first `mapdraw`. At 1x and in
+  the software renderer it stays 16:9 as missions are, with wider text.
+- Smooth motion replayed a picture from before the map for a few frames when it closed: a
+  picture that isn't recorded now drops the older recordings.

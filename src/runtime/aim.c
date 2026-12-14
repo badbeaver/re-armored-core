@@ -24,6 +24,7 @@ int aim_active(void) { return idle_frames < 10; }
 /* Is a mission running (some AC's update ran recently)? Unlike aim_active this
  * stays true during a blade attack, when only the enemies' updates run. */
 int aim_in_mission(void) { return ac_idle < 10; }
+int g_map;
 
 void aim_mouse(float dx, float dy) {
     if (!aim_active()) return;
@@ -213,6 +214,8 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         break;
     case HOOK_HUD: weapon_begin(addr); wshud_begin(addr); break;
     case HOOK_HUDMSG: wshud_begin(addr); break;
+    case HOOK_MAP: g_map = 1; break;
+    case HOOK_MAPDRAW: if (g_map == 1) { g_map = 2; ac_idle = 1000; ws_update(); } break;
     /* (the allocator's pointer follows the word the packets hook names) */
     case HOOK_MARKER: marker_begin(c, c->r[4], c->r[4] + 0x10, 1, pkt_cur ? pkt_cur + 4 : 0); break;
     case HOOK_MARKDOT: marker_begin(c, addr, addr, 0, pkt_cur ? pkt_cur + 4 : 0); break;
@@ -293,6 +296,7 @@ void rc_hook_exit(Cpu *c, int id) {
     if (id == HOOK_PLAYER) freeze_end();
     if (id == HOOK_DAMAGE) hit_end();
     if (id == HOOK_HUD) weapon_end();
+    if (id == HOOK_MAP) { g_map = 0; ac_idle = 0; ws_update(); }   /* back in the mission */
     if (id == HOOK_HUD || id == HOOK_HUDMSG) wshud_end();
     if (id == HOOK_MARKER || id == HOOK_MARKDOT || id == HOOK_FLARE) marker_end(c, pkt_cur ? pkt_cur + 4 : 0);
     if (id == HOOK_TILEBOX && box_rec) {
