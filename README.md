@@ -231,7 +231,10 @@ Esc). Gamepad controls are the same everywhere. Older settings files get the
 `[menu_keys]` defaults added on first start.
 
 Hold Tab to fast-forward. The game pauses while its window is minimised or in the
-background (`pause_unfocused = false` in the ini to turn that off). Choose the
+background (`pause_unfocused = false` in the ini to turn that off). With the Discord app
+running, your Discord profile shows "Playing Armored Core" and whether you are in a mission; the
+game talks only to the Discord app on the same computer (`discord = false` under `[options]`,
+or the General tab, turns it off). Choose the
 game's language with `language = english` (or `french`, `german`, `italian`, `spanish`) under
 `[options]`, or on the General tab, and the language menu at the start is skipped; the default,
 `ask`, shows it. The game boots from the

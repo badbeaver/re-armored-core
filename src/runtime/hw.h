@@ -131,6 +131,8 @@ void input_gamepad_added(uint32_t id);
 void input_gamepad_removed(uint32_t id);
 extern int g_pause_unfocused;
 extern int g_hide_logo_shadow;
+extern int g_discord;          /* show "Playing Armored Core" in Discord (discord.c) */
+void discord_vblank(void);
 extern int g_invincible, g_freeze_enemies;   /* debug settings (aim.c) */
 extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen;
 extern int g_map;                /* the area map is open (aim.c); 2: and being drawn */

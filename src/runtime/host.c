@@ -265,6 +265,7 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
     spu_catch_up();
     frame_ws = g_ws_now || (g_map && g_wide_menus) || (g_gl_frame && glr_frame_wide());   /* (menus) */
     aim_vblank();
+    discord_vblank();
     ws_update();
     for (int i = 0; i < n_aims; i++)
         if (frame_count >= aims[i].frame && frame_count < aims[i].frame + aims[i].n) aim_mouse(aims[i].dx, aims[i].dy);

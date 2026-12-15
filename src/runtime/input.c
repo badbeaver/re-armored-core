@@ -60,6 +60,7 @@ int aim_active(void);
 void aim_rate(float yaw, float pitch);
 int g_pause_unfocused = 1;
 int g_hide_logo_shadow = 0;
+int g_discord = 1;              /* discord.c */
 int g_invincible, g_freeze_enemies;   /* debug settings (aim.c) */
 int g_volume[N_VOLUMES] = {100, 100, 100, 100};   /* Sound tab (spu.c) */
 int g_render_scale = 3;      /* internal resolution (1 = original 320x256) */
@@ -140,6 +141,8 @@ MENU_KEYS_INI
 "stick_look_speed = 16\n"
 "# pause the game while its window is minimised or in the background\n"
 "pause_unfocused = true\n"
+"# Show \"Playing Armored Core\" in Discord (talks only to the Discord app on this computer)\n"
+"discord = true\n"
 "# game language: english, french, german, italian or spanish (no language menu), or\n"
 "# ask for the menu at every start\n"
 "language = ask\n"
@@ -311,6 +314,7 @@ static void bind(const char *section, char *k, char *v) {
         if (!strcmp(k, "deadzone")) deadzone = (float)SDL_atof(v);
         else if (!strcmp(k, "proportional")) SDL_strlcpy(proportional_axes, v, sizeof proportional_axes);
         else if (!strcmp(k, "invert_look")) invert_look = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
+        else if (!strcmp(k, "discord")) g_discord = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
         else if (!strcmp(k, "pause_unfocused")) g_pause_unfocused = !SDL_strcasecmp(v, "true") || !strcmp(v, "1");
         else if (!strcmp(k, "language")) g_language = language_from_name(v);
         else if (!strcmp(k, "skip_intros")) g_skip_intros = truthy(v);
@@ -522,7 +526,7 @@ void input_reload(void) {
     memcpy(menu_mouse_btn, menu_mouse_default, sizeof menu_mouse_btn);
     menu_wheel = 1;
     SDL_strlcpy(proportional_axes, "rightx righty", sizeof proportional_axes);
-    g_mouse_sens = 1.0f; g_mouse_invert = 0; g_pause_unfocused = 1; g_hide_logo_shadow = 0; g_skip_intros = 1; g_language = -1;
+    g_mouse_sens = 1.0f; g_mouse_invert = 0; g_pause_unfocused = 1; g_discord = 1; g_hide_logo_shadow = 0; g_skip_intros = 1; g_language = -1;
     g_invincible = g_freeze_enemies = 0;
     for (int i = 0; i < N_VOLUMES; i++) g_volume[i] = 100;
     if (ini_file[0]) input_init(ini_file);
