@@ -74,6 +74,6 @@ step "Recompiling to C"
 $PY -I tools/recompile.py $disc
 
 step "Building (the longest step)"
-ACRECOMP_DISC=$disc sh tools/build.sh release
+sh tools/build.sh release
 
 printf '\nDone. Start the game with "./Armored Core" in this folder.\n'

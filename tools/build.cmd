@@ -20,9 +20,7 @@ if /i "%CONFIG%"=="watch" set PRESET=clang-cl-watch
 if /i "%CONFIG%"=="dev" set PRESET=clang-cl-dev
 rem A build folder made with the vcpkg setup of before is set up afresh.
 if exist "build\%PRESET%\CMakeCache.txt" findstr /c:"vcpkg.cmake" "build\%PRESET%\CMakeCache.txt" >nul && del "build\%PRESET%\CMakeCache.txt"
-set DISC_ARG=
-if not "%ACRECOMP_DISC%"=="" set DISC_ARG=-DACRECOMP_DISC=%ACRECOMP_DISC%
-cmake --preset %PRESET% %DISC_ARG% || exit /b 1
+cmake --preset %PRESET% || exit /b 1
 cmake --build --preset %CONFIG% || exit /b 1
 rem The release build also puts the player's program next to game\ and saves\.
 if /i not "%CONFIG%"=="release" exit /b 0

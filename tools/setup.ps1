@@ -82,7 +82,6 @@ Step "Recompiling to C"
 Invoke-Checked $py -I tools\recompile.py $disc
 
 Step "Building (the longest step)"
-$env:ACRECOMP_DISC = $disc
 & cmd /c "tools\build.cmd release"
 if ($LASTEXITCODE) { Stop-Setup "The build failed; the messages above say why." }
 

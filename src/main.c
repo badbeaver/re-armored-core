@@ -42,8 +42,8 @@
 #endif
 
 #include "game.h"
-#define GAME_EXE (GI->exe)                /* the program on the disc (game.h) */
 static unsigned char probe[0x200000];
+
 
 int cdrom_open(const char *cue_path);
 unsigned cdrom_load_file(const char *name, unsigned char *buf, unsigned max);
@@ -93,6 +93,23 @@ static int enter_folder(const char *dir) {
 #endif
 }
 
+/* The built-in disc whose program is on the disc image now open, or NULL. */
+static const GameInfo *probe_disc(void) {
+    for (unsigned g = 0; g < recomp_game_count; g++)
+        if (cdrom_load_file(recomp_games[g]->exe, probe, sizeof probe)) return recomp_games[g];
+    return NULL;
+}
+
+/* "Armored Core (Europe, SCES-00842)", for every disc built in */
+static void list_discs(char *out, size_t size) {
+    out[0] = 0;
+    for (unsigned g = 0; g < recomp_game_count; g++) {
+        size_t n = strlen(out);
+        snprintf(out + n, size - n, "%s%s (%s, %s)", g ? (g + 1 == recomp_game_count ? " or " : ", ") : "",
+                 recomp_games[g]->title, recomp_games[g]->region, recomp_games[g]->volume);
+    }
+}
+
 /* Started without files (double-click): look for game/ next to the program or in a folder
  * above it and take the first disc image with the game on it. The folder with game/ in it
  * becomes the working folder. Returns 1 if found, 0 without a game/ disc, -1 wrong disc. */
@@ -108,7 +125,9 @@ static int find_game(char *cue, size_t size) {
         if (n > 0 && enter_folder(dir)) {
             for (int i = 0; i < n && rc != 1; i++) {
                 snprintf(cue, size, "game/%s", names[i]);
-                rc = cdrom_open(cue) && cdrom_load_file(GAME_EXE, probe, sizeof probe) ? 1 : -1;
+                const GameInfo *g = cdrom_open(cue) ? probe_disc() : NULL;
+                rc = g ? 1 : -1;
+                if (g) runtime_select_game(g);
             }
         }
         SDL_free(names);
@@ -186,16 +205,27 @@ int main(int argc, char **argv) {
         if (!has_terminal() && freopen("acrecomp.log", "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
 #endif
         if (got != 1) {
-            char msg[400];
+            char msg[700], discs[400];
+            list_discs(discs, sizeof discs);
             if (got) snprintf(msg, sizeof msg, "The disc image in the \"game\" folder could not be read, or it is not "
-                              "the %s release of %s (%s).", GI->region, GI->title, GI->volume);
-            else snprintf(msg, sizeof msg, "No disc image found. Put the .cue and .bin files of your %s %s disc "
-                          "(%s) in a folder named \"game\" next to this program.", GI->region, GI->title, GI->volume);
+                              "a disc this program was built for: %s.", discs);
+            else snprintf(msg, sizeof msg, "No disc image found. Put the .cue and .bin files of your disc in a folder "
+                          "named \"game\" next to this program. It was built for %s.", discs);
             host_error(msg);
             SDL_Quit();
             return 1;
         }
         cue = found;
+    } else if (exe || cue) {
+        /* tests: --boot build/<disc>/disc/PROGRAM picks the disc by its program, --cue by its contents */
+        const GameInfo *g = NULL;
+        const char *base = exe ? SDL_max(strrchr(exe, '/'), strrchr(exe, '\\')) : NULL;
+        base = base ? base + 1 : exe;
+        for (unsigned i = 0; exe && i < recomp_game_count && !g; i++)
+            if (!SDL_strcasecmp(base, recomp_games[i]->exe)) g = recomp_games[i];
+        if (!g && cue && cdrom_open(cue)) g = probe_disc();
+        if (g) runtime_select_game(g);
+        else fprintf(stderr, "[boot] disc not recognised; running %s\n", GI->id);
     }
     if (exe || cue) {
         memcard_init(saves_dir);

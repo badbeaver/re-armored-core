@@ -4,6 +4,7 @@
 #include <string.h>
 
 uint8_t psx_ram[PSX_RAM_SPAN];
+const GameInfo *g_game;   /* the disc running (game.h): set by main.c before runtime_init */
 uint32_t rc_tag_ram[PSX_RAM_SPAN / 4], rc_tag_scratch[PSX_SCRATCH_SIZE / 4];
 uint8_t psx_scratch[PSX_SCRATCH_SIZE];
 int g_trace;
@@ -39,8 +40,8 @@ static int sig_matches(const RecompModule *m) {
 static void identify(Slot *s) {
     s->dirty = 0;
     const RecompModule *found = NULL;
-    for (unsigned i = 0; i < recomp_module_count; i++) {
-        const RecompModule *m = &recomp_modules[i];
+    for (unsigned i = 0; i < *GI->module_count; i++) {
+        const RecompModule *m = &GI->modules[i];
         if (m->resident || !*m->count || m->funcs[0].addr < s->lo || m->funcs[0].addr >= s->hi) continue;
         if (!sig_matches(m)) continue;
         if (found) fprintf(stderr, "[overlay] %s slot: both %s and %s match\n", s->name, found->name, m->name);
@@ -75,8 +76,8 @@ static RecompFunc lookup(uint32_t addr) {
         return s->current ? find_in(s->current, addr) : 0;
     }
     if (!resident)
-        for (unsigned i = 0; i < recomp_module_count; i++)
-            if (recomp_modules[i].resident) resident = &recomp_modules[i];
+        for (unsigned i = 0; i < *GI->module_count; i++)
+            if (GI->modules[i].resident) resident = &GI->modules[i];
     return resident ? find_in(resident, addr) : 0;
 }
 
@@ -135,15 +136,28 @@ static Cpu cpu;
 
 int runtime_function_count(void) {
     unsigned n = 0;
-    for (unsigned i = 0; i < recomp_module_count; i++) n += *recomp_modules[i].count;
+    for (unsigned i = 0; i < *GI->module_count; i++) n += *GI->modules[i].count;
     return (int)n;
 }
 
-void runtime_init(void) {
-    g_cpu = &cpu;
-    memset(&cpu, 0, sizeof cpu);
+/* Run this disc's code (one of recomp_games). Before runtime_boot. */
+static void use_game(const GameInfo *game) {
+    g_game = game;
+    resident = NULL;
     slots[0].lo = GI->engine_lo; slots[0].hi = GI->engine_hi;
     slots[1].lo = GI->scene_lo; slots[1].hi = GI->scene_hi;
+    for (size_t i = 0; i < NSLOTS; i++) { slots[i].current = NULL; slots[i].dirty = 1; }
+}
+
+void runtime_select_game(const GameInfo *game) {
+    fprintf(stderr, "[boot] disc: %s (%s, %s)\n", game->title, game->region, game->volume);
+    use_game(game);
+}
+
+void runtime_init(void) {
+    if (!g_game) use_game(recomp_games[0]);   /* until main.c has seen the disc */
+    g_cpu = &cpu;
+    memset(&cpu, 0, sizeof cpu);
     bios_init();
     gpu_init();
     gte_reset(&cpu);

@@ -10,7 +10,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include "recomp_hooks.h"
+#include "hooks.h"
 
 static float pend_yaw, pend_pitch;   /* collected, not yet applied (game units) */
 static int idle_frames = 1000;       /* video frames since a hook last ran */

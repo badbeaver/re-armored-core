@@ -567,8 +567,9 @@ splat calls functions (harmless, never called).
 - Groundwork for the US release, Project Phantasma and Master of Arena. Everything that
   depends on the disc is in `config/<disc>/` (`ac1-eu` so far): splat configs, entries,
   symbols, `hooks.txt` and `game.txt`. What is made from the disc goes to `build/<disc>/`
-  (`disc`, `fdat`, `split`) and `src/recomp/generated/<disc>/`; CMake builds the one named by
-  `ACRECOMP_DISC` (default `ac1-eu`). The older paths below (`config/main.yaml`,
+  (`disc`, `fdat`, `split`) and `src/recomp/generated/<disc>/`; CMake builds in every disc found there; the
+  program picks the one in game/ at start (C names prefixed per disc, `ac1_eu_...`;
+  hook numbers shared in `src/runtime/hooks.h`). The older paths below (`config/main.yaml`,
   `build/disc/...`) now sit in those folders.
 - `game.txt`: the disc's title, region, volume ID, program and PAL flag, and every game
   address the runtime used to have written in: overlay slots, Human Plus, the weapon panel,

@@ -33,7 +33,7 @@ typedef struct Cpu {
 #define RC_CHECK() do { if (c->cycles >= c->next_event) recomp_event(c); } while (0)
 
 /* Runtime hooks: called on entry to the game functions listed in config/hooks.txt
- * (ids in the generated recomp_hooks.h). The hook's global is `arg` when ind is
+ * (ids in src/runtime/hooks.h). The hook's global is `arg` when ind is
  * FFFFFFFF, otherwise the word at `arg` plus `ind`. */
 void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind);
 /* For hooks marked "exit": called when the function returns to its caller. */
@@ -59,8 +59,7 @@ typedef struct RecompModule {
     const RecompSig *sig;
     const unsigned *sig_count;
 } RecompModule;
-extern const RecompModule recomp_modules[];
-extern const unsigned recomp_module_count;
+/* (each disc's list is reached through its GameInfo, game.h) */
 
 /* ---- memory ------------------------------------------------------------ */
 

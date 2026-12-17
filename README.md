@@ -115,7 +115,7 @@ hooks (`hooks.txt`) and `game.txt` (the disc's ID and the game addresses the run
 What is made from your disc goes to `build/<disc>/` and `src/recomp/generated/<disc>/`. SDL3
 and Dear ImGui are downloaded by the build in fixed versions and built into the program
 (`cmake/libs.cmake`). On Windows (on Linux the same with `.venv/bin/python`, `/`,
-`tools/build.sh`, and `ACRECOMP_DISC=ac1-eu` in front of it):
+`tools/build.sh`). The build includes every disc found in `src/recomp/generated/`; the program picks the one in `game/` when it starts:
 
 ```powershell
 py -3.12 -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt
@@ -124,7 +124,7 @@ py -3.12 -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt
 .\.venv\Scripts\python -I tools\make_scene_configs.py build\ac1-eu\fdat config\ac1-eu\scene
 foreach ($c in @(Get-Item config\ac1-eu\main.yaml, config\ac1-eu\engine20*.yaml) + @(Get-ChildItem config\ac1-eu\scene\*.yaml)) { .\.venv\Scripts\python -I -m splat split $c.FullName }
 .\.venv\Scripts\python -I tools\recompile.py ac1-eu
-$env:ACRECOMP_DISC = "ac1-eu"; tools\build.cmd release
+tools\build.cmd release
 ```
 
 `tools\build.cmd debug` makes a debug build, `dev` the release build in `build\clang-cl-dev`
