@@ -204,6 +204,9 @@ splat calls functions (harmless, never called).
   events such as its destruction), +58h fire, +5Ch was hit.
 - All hits go through one routine (`damage` hook). `invincible` puts the player's armour back
   after it; it is FFFF in between, as 0 would start the destruction.
+- Human Plus slider: sets the operation count at 8003A360 (205 8009B804 counts it up on
+  bankruptcy) to 0/1/4/6; mission setup copies it to 8004185F, where 206 reads level 1 (>=1),
+  2 (>=4, 8007F4B8) and 3 (>=6, 8007F1A8). `AC_HPLUS=LEVEL:FRAME` moves it in tests.
 - `freeze_enemies` hides an enemy's +4Ch and +58h during its update while +40h is FF.
 - Tests: `--set debug.KEY=VALUE`. Checked in the oil facility, sewers and arena (engine 206);
   engines 207 and 208 have the same code but no test run reaches them.

@@ -11,6 +11,8 @@
 #include <string.h>
 
 extern "C" {
+int hplus_level(void);
+void hplus_set_level(int level);
 extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer, g_antialias, g_skip_intros, g_interp;
 void host_reshow(void);
 void gpu_set_scale(int scale);
@@ -520,6 +522,13 @@ static void tab_debug(void) {
              "Hits no longer lower your armour.\nYou can still fail a mission in other ways, such as\nrunning out of time or leaving the area.");
     checkbox("Enemies frozen", "debug", "freeze_enemies", false,
              "Enemies stand still and don't shoot. They can still be\ndestroyed. Shots already in the air keep going.");
+    int hp = hplus_level();
+    static const char *const hp_names[] = {"Off", "Level 1", "Level 2", "Level 3"};
+    if (ImGui::SliderInt("Human Plus", &hp, 0, 3, hp_names[SDL_clamp(hp, 0, 3)], ImGuiSliderFlags_NoInput)) hplus_set_level(hp);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("The pilot's upgrades from going 50,000 C into debt and losing a mission,\n"
+                          "without that: as if operated on 1, 4 or 6 times. Part of the pilot's\n"
+                          "data, so it is saved with the game. Takes effect from the next mission.");
 }
 
 /* Draw the overlay on top of what is already rendered (call before present). */

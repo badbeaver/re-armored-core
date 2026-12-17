@@ -204,6 +204,8 @@ int input_menu_mode(void);             /* outside missions: menu keys and mouse 
 /* Direct aim (aim.c). */
 int aim_active(void);
 int aim_in_mission(void);
+int hplus_level(void);            /* Human Plus 0..3 (aim.c) */
+void hplus_set_level(int level);
 void aim_mouse(float dx, float dy);
 void aim_vblank(void);
 

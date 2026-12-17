@@ -200,6 +200,11 @@ For testing (`[debug]` in the ini, the Debug tab of the settings; both off by de
 - `invincible`: hits don't lower the player's armour (they still push).
 - `freeze_enemies`: enemies stand still and don't shoot, but can be destroyed.
 
+The Debug tab also has a Human Plus slider (off, level 1 to 3): the pilot upgrades you would
+otherwise get by going 50,000 C into debt and losing a mission (level 1 brings the grid radar).
+It sets the game's own count of operations (1, 4 or 6), so it is saved with your game and
+takes effect from the next mission.
+
 ## Controls
 Rebind everything in the F1 overlay or in `acrecomp.ini`.
 

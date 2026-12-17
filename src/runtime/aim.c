@@ -9,6 +9,7 @@
 #include "hw.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include "recomp_hooks.h"
 
 static float pend_yaw, pend_pitch;   /* collected, not yet applied (game units) */
@@ -24,6 +25,24 @@ int aim_active(void) { return idle_frames < 10; }
 /* Is a mission running (some AC's update ran recently)? Unlike aim_active this
  * stays true during a blade attack, when only the enemies' updates run. */
 int aim_in_mission(void) { return ac_idle < 10; }
+
+/* Human Plus: going 50,000 C into debt and losing a mission has the pilot operated on, which
+ * counts up a byte in the pilot's data (saved with it; 205 8009B804). Each AC's setup copies it
+ * when a mission starts (205 8009BA44, the player's at 8004185F), and the mission code reads
+ * that copy: level 1 from 1 operation, 2 from 4 (206 8007F4B8), 3 from 6 (206 8007F1A8).
+ * The Debug tab sets the count to the level's, as if operated on that often. */
+#define HPLUS_COUNT 0x8003A360u
+#define HPLUS_PLAYER 0x8004185Fu
+static const uint8_t hplus_counts[4] = {0, 1, 4, 6};
+int hplus_level(void) {
+    int n = mem_r8(HPLUS_COUNT);
+    return n >= 6 ? 3 : n >= 4 ? 2 : n >= 1;
+}
+void hplus_set_level(int level) {
+    if (level < 0 || level > 3 || level == hplus_level()) return;
+    mem_w8(HPLUS_COUNT, hplus_counts[level]);
+    if (aim_in_mission()) mem_w8(HPLUS_PLAYER, hplus_counts[level]);
+}
 int g_map;
 
 void aim_mouse(float dx, float dy) {
@@ -44,6 +63,11 @@ void aim_vblank(void) {
     vblanks++;
     if (idle_frames < 1000) idle_frames++;
     if (ac_idle < 1000) ac_idle++;
+    {   /* AC_HPLUS=LEVEL:FRAME (tests): the Debug tab's Human Plus slider, moved at that frame */
+        static int hp_level = -2, hp_at;
+        if (hp_level == -2) { const char *e = getenv("AC_HPLUS"); hp_level = e ? atoi(e) : -1; hp_at = e && strchr(e, ':') ? atoi(strchr(e, ':') + 1) : 0; }
+        if (hp_level >= 0 && (int)vblanks == hp_at) hplus_set_level(hp_level);
+    }
     if (!aim_active()) { pend_yaw = pend_pitch = 0; return; }
     /* don't let a long hitch store up a huge turn */
     if (pend_yaw > 2048) pend_yaw = 2048;
