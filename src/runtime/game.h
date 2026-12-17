@@ -17,6 +17,7 @@ typedef struct GameInfo {
     uint32_t lang_mask_ra, lang_beep_ra, lang_pad_ra;
     uint32_t music_deadline, music_now;
     uint32_t voice_seq;
+    uint32_t rank;    /* several discs in game/: the lowest rank plays (unless --disc) */
     const struct RecompModule *modules;   /* the disc's recompiled code (recomp_modules.c) */
     const unsigned *module_count;
 } GameInfo;

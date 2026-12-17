@@ -81,7 +81,7 @@ void marker_end(Cpu *c, uint32_t alloc) {
     if (cur.smoothed) { m.mx = (int16_t)mem_r16(cur.key + 0xC); m.my = (int16_t)mem_r16(cur.key + 0xE); }
     if (!g_interp_on) { ex = (float)m.mx; ey = (float)m.my; }
     /* the screen's centre: engine 208 (two players) draws half-size views */
-    int half = (c->gte_c[26] & 0xFFFF) < 240, cx = half ? 79 : 160, cy = half ? 60 : 128;
+    int half = (c->gte_c[26] & 0xFFFF) < 240, cx = half ? 79 : 160, cy = half ? 60 : (GI->pal ? 128 : 120);
     m.narrow = g_ws_now;
     m.x = (float)cx + (m.narrow ? ex * 0.75f : ex);
     m.y = (float)cy + ey;

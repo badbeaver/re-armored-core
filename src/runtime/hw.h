@@ -8,10 +8,11 @@
  * 33.8688 MHz system clock, approximated as CPI system cycles per instruction. */
 #define CPI 2
 #define SYSCLK 33868800u
-#define PAL_LINES 314u
-#define PAL_FPS 50u
-#define CYCLES_PER_FRAME (SYSCLK / PAL_FPS)               /* system clock */
-#define CYCLES_PER_LINE (CYCLES_PER_FRAME / PAL_LINES)
+/* The video standard of the disc's console (game.h `pal`), set by runtime_select_game:
+ * PAL 50 frames of 314 lines, NTSC 60 of 263 (rounded, as the runtime always has). */
+extern uint32_t g_video_fps, g_video_lines;
+#define CYCLES_PER_FRAME (SYSCLK / g_video_fps)           /* system clock */
+#define CYCLES_PER_LINE (CYCLES_PER_FRAME / g_video_lines)
 
 extern Cpu *g_cpu;
 uint64_t sys_now(void);                 /* current time in system clock cycles */

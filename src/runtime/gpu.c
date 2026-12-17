@@ -923,14 +923,21 @@ uint32_t gpu_gpuread(void) {
     return out;
 }
 
+/* The picture a TV shows: the standard window is lines 23h-123h (PAL, 256 lines) or
+ * 10h-100h (NTSC, 240), video clocks 260h-C60h. The display ranges (GP1 06h/07h) place
+ * the VRAM image in that window; lines and columns outside the ranges are black. */
+#define VIS_LINE0 (GI->pal ? 0x23 : 0x10)
+#define VIS_LINES (GI->pal ? 256 : 240)
+#define VIS_CLK0 0x260
+
 static void gp1(uint32_t w) {
     if (((w >> 24) & 0x3F) >= 3) TRACE("[gpu] GP1 %08X\n", w);
     uint32_t op = (w >> 24) & 0x3F;
     switch (op) {
     case 0x00:
         memset(&g, 0, sizeof g);
-        g.disp_enabled = 0; g.pal = 1; g.da_x2 = 1023; g.da_y2 = 511;
-        g.h1 = 0x260; g.h2 = 0xC60; g.v1 = 0x23; g.v2 = 0x123; /* PAL defaults */
+        g.disp_enabled = 0; g.pal = GI->pal; g.da_x2 = 1023; g.da_y2 = 511;
+        g.h1 = 0x260; g.h2 = 0xC60; g.v1 = VIS_LINE0; g.v2 = VIS_LINE0 + VIS_LINES;   /* the console's defaults */
         g_draw_area[0] = g_draw_area[1] = 0; g_draw_area[2] = 1023; g_draw_area[3] = 511;
         cmd_len = 0; polyline = 0; xfer_in.active = xfer_out.active = 0;
         break;
@@ -962,7 +969,7 @@ uint32_t gpu_read(uint32_t addr) {
     s |= (uint32_t)g.dma_dir << 29;
     if (g.dma_dir == 1 || g.dma_dir == 2 || g.dma_dir == 3) s |= 1u << 25;
     /* odd/even line: toggles with the scanline position */
-    uint64_t line = (sys_now() / CYCLES_PER_LINE) % PAL_LINES;
+    uint64_t line = (sys_now() / CYCLES_PER_LINE) % g_video_lines;
     s |= (uint32_t)(g.interlace ? (g.field & 1) : (line & 1)) << 31;
     return s;
 }
@@ -978,11 +985,6 @@ int gpu_field(void) { return g.field; }
 void host_present(const uint16_t *base, int stride, const int *rows, int x, int x_skip, int x_count,
                   int w, int h, int rgb24, int enabled);
 
-/* The picture a TV shows: the standard PAL window is lines 23h-123h and video
- * clocks 260h-C60h. The display ranges (GP1 06h/07h) place the VRAM image in
- * that window; lines and columns outside the ranges are black. */
-#define VIS_LINE0 0x23
-#define VIS_CLK0 0x260
 void gpu_vblank(void) {
     gte_precise_frame();
     if (tl_frame == tl_at) { FILE *f = fopen("build/vram.bin", "wb"); if (f) { fwrite(vram, 1, sizeof vram, f); fclose(f); } }
@@ -993,7 +995,7 @@ void gpu_vblank(void) {
     static const int widths[8] = {256, 320, 512, 640, 368, 384, 368, 384};
     static const int dividers[8] = {10, 8, 5, 4, 7, 7, 7, 7};
     int w = widths[g.hres & 7], div = dividers[g.hres & 7];
-    int inter = g.vres && g.interlace, h = inter ? 512 : 256;
+    int inter = g.vres && g.interlace, h = inter ? VIS_LINES * 2 : VIS_LINES;
     static int rows[512];
     for (int j = 0; j < h; j++) {
         int line = VIS_LINE0 + (inter ? j / 2 : j);

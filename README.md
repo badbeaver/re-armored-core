@@ -147,7 +147,9 @@ wsl -d Ubuntu -- env DISC=ac1-eu bash tools/split_build.sh main engine205 engine
 `--headless` (no window), `--frames N` (stop after N frames), `--dump FILE.bmp`
 (save the last frame), `--shots N` (with `--dump`, also save every Nth frame),
 `--press F:BUTTON` (scripted input for headless tests, e.g. `--press 320:cross`),
-`--turbo` (don't limit to 50 fps), `--saves DIR` (memory card folder, default `saves`),
+`--turbo` (don't limit to 50/60 fps), `--saves DIR` (memory card folder, default `saves`),
+`--disc ac1-eu|ac1-us` (with both discs in `game/`, which to play; default the US one, whose
+saves carry over to Project Phantasma),
 `--wav FILE` (record the audio, also headless), `--mute`, `--config FILE` (controls,
 default `acrecomp.ini`), `--stall N` (headless: stop if the picture is unchanged for N frames
 after the last `--press`, default 500, 0 = off), `--trace` (log hardware and BIOS activity

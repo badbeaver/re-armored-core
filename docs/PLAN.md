@@ -607,3 +607,17 @@ splat calls functions (harmless, never called).
   60 Hz discs (`pal 0`).
 - Checked: boots, intro skip, menus, New Game, the entrance test mission with HUD, area
   map (menu style), Human Plus addresses. Still PAL timing (50 Hz, 256 lines): step 4.
+
+## NTSC timing
+
+- The console's video standard follows the disc (game.txt `pal`): `runtime_select_game`
+  sets 50 frames of 314 lines (PAL) or 60 of 263 (NTSC), rounded as the runtime always
+  has. The vblank, timers (hblank), GPU status line bit and frame pacing use them.
+- The picture window: PAL lines 23h-123h (256 lines), NTSC 10h-100h (240); the GP1 reset
+  defaults follow. The target marker's screen centre is 128 (PAL) or 120 (NTSC) lines down.
+- Sound is made per system clock cycle, so it keeps real time at either rate. The PAL
+  music fix stays off on NTSC (its deadlines are right at 60 Hz).
+- US checked: 320 x 240 picture, the mission timer runs 6.67 s per 400 frames (60 Hz).
+  Europe unchanged (reference pictures, save, mission pictures and RAM).
+- With both discs in game/, the one with the lowest `rank` plays (the US one: its saves
+  carry over to Project Phantasma); `--disc ac1-eu` picks the other.

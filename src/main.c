@@ -12,8 +12,9 @@
  *     --dump FILE.bmp  save the last frame when exiting
  *     --shots N        with --dump, also save FILE-NNNNN.bmp every N frames
  *     --saves DIR      memory card folder (default: saves)
+ *     --disc ID        with several discs in game/, play this one (ac1-eu, ac1-us; default: the first)
  *     --trace-from N   start tracing at frame N
- *     --turbo          don't pace to 50 fps (hold Tab for the same in a window)
+ *     --turbo          don't pace to 50 (60) fps (hold Tab for the same in a window)
  *     --press F:BTN    hold pad button BTN (start, cross, up, ...) for 6 frames from frame F
  *     --wav FILE       also write the audio to FILE (works with --headless)
  *     --mute           no audio output
@@ -113,6 +114,14 @@ static void list_discs(char *out, size_t size) {
 /* Started without files (double-click): look for game/ next to the program or in a folder
  * above it and take the first disc image with the game on it. The folder with game/ in it
  * becomes the working folder. Returns 1 if found, 0 without a game/ disc, -1 wrong disc. */
+/* With several supported discs in game/: the one named by --disc, else the lowest rank
+ * (game.txt: the US release first, as its saves carry over to Project Phantasma). */
+static const char *want_disc;
+static int disc_rank(const GameInfo *g) {
+    if (want_disc && !SDL_strcasecmp(want_disc, g->id)) return -1;
+    return (int)g->rank;
+}
+
 static int find_game(char *cue, size_t size) {
     char dir[1024];
     int rc = 0;
@@ -123,11 +132,19 @@ static int find_game(char *cue, size_t size) {
         snprintf(path, sizeof path, "%sgame", dir);
         char **names = SDL_GlobDirectory(path, "*.cue", SDL_GLOB_CASEINSENSITIVE, &n);
         if (n > 0 && enter_folder(dir)) {
-            for (int i = 0; i < n && rc != 1; i++) {
-                snprintf(cue, size, "game/%s", names[i]);
-                const GameInfo *g = cdrom_open(cue) ? probe_disc() : NULL;
-                rc = g ? 1 : -1;
-                if (g) runtime_select_game(g);
+            const GameInfo *best = NULL;
+            char best_cue[1100] = "";
+            for (int i = 0; i < n; i++) {
+                snprintf(path, sizeof path, "game/%s", names[i]);
+                const GameInfo *g = cdrom_open(path) ? probe_disc() : NULL;
+                if (!g) { if (!rc) rc = -1; continue; }
+                if (!best || disc_rank(g) < disc_rank(best)) { best = g; SDL_strlcpy(best_cue, path, sizeof best_cue); }
+            }
+            if (best) {
+                rc = 1;
+                SDL_strlcpy(cue, best_cue, size);
+                cdrom_open(cue);
+                runtime_select_game(best);
             }
         }
         SDL_free(names);
@@ -146,6 +163,7 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "--smoke")) smoke = 1;
         else if (!strcmp(argv[i], "--boot") && i + 1 < argc) exe = argv[++i];
         else if (!strcmp(argv[i], "--cue") && i + 1 < argc) cue = argv[++i];
+        else if (!strcmp(argv[i], "--disc") && i + 1 < argc) want_disc = argv[++i];
         else if (!strcmp(argv[i], "--headless")) g_headless = 1;
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) g_frame_limit = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) g_dump_path = argv[++i];

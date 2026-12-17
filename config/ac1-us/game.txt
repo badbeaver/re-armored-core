@@ -6,6 +6,7 @@ region          USA
 volume          SCUS-94182
 exe             SCUS_941.82
 pal             0
+rank            0   # several discs in game/: the lowest plays (US first: its saves carry over to Project Phantasma)
 
 # Code modules (named like the European ones they match; the US engines are FDAT.T
 # entries 201-204, where the European disc has 205-208)

@@ -299,7 +299,7 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
         static uint64_t next_ns;
         const bool *k = SDL_GetKeyboardState(NULL);
         if (!g_turbo && !k[SDL_SCANCODE_TAB]) {
-            uint64_t period = 1000000000ull / 50;
+            uint64_t period = 1000000000ull / g_video_fps;
             if (next_ns == 0 || drawn > next_ns + period * 4) next_ns = drawn;  /* fell far behind: restart */
             else next_ns += period;
             if (next_ns > drawn) { SDL_DelayPrecise(next_ns - drawn); waited = SDL_GetTicksNS() - drawn; }

@@ -5,6 +5,7 @@
 
 uint8_t psx_ram[PSX_RAM_SPAN];
 const GameInfo *g_game;   /* the disc running (game.h): set by main.c before runtime_init */
+uint32_t g_video_fps = 50, g_video_lines = 314;   /* hw.h */
 uint32_t rc_tag_ram[PSX_RAM_SPAN / 4], rc_tag_scratch[PSX_SCRATCH_SIZE / 4];
 uint8_t psx_scratch[PSX_SCRATCH_SIZE];
 int g_trace;
@@ -143,6 +144,8 @@ int runtime_function_count(void) {
 /* Run this disc's code (one of recomp_games). Before runtime_boot. */
 static void use_game(const GameInfo *game) {
     g_game = game;
+    g_video_fps = game->pal ? 50 : 60;
+    g_video_lines = game->pal ? 314 : 263;
     resident = NULL;
     slots[0].lo = GI->engine_lo; slots[0].hi = GI->engine_hi;
     slots[1].lo = GI->scene_lo; slots[1].hi = GI->scene_hi;
