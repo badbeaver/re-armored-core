@@ -30,6 +30,27 @@ This project has been done with AI assistance.
 - "Playing Armored Core" in Discord (optional)
 - Debug options: invincibility, frozen enemies, Human Plus level
 
+## Graphics Comparison
+
+These are comparisons between two presets at 4K resolution - PS1 Original first, Beaver's Preset second.
+
+The start screen:
+<img width="3840" height="2160" alt="comparison logo before" src="https://github.com/user-attachments/assets/0110ca48-7750-4fc1-8efa-01bcc5255ea0" />
+<img width="3840" height="2160" alt="comparison logo after" src="https://github.com/user-attachments/assets/a6e300ff-1715-496d-b9c9-d3c18e9e386d" />
+
+Garage:
+<img width="3840" height="2160" alt="comparison garage before" src="https://github.com/user-attachments/assets/274eeb44-ad70-4f3e-ab6c-d1c4d94c7a80" />
+<img width="3840" height="2160" alt="comparison garage after" src="https://github.com/user-attachments/assets/eecdaeb7-56b9-4181-a927-db5e12b0e402" />
+
+Training mission:
+<img width="3840" height="2160" alt="comparison training before" src="https://github.com/user-attachments/assets/12d851f9-5bed-49fd-93a2-6153bb3209e5" />
+<img width="3840" height="2160" alt="comparison training after" src="https://github.com/user-attachments/assets/5b55fe27-a911-4118-8231-052a1eb8d2fc" />
+
+AC up close:
+<img width="3840" height="2160" alt="comparison ac before" src="https://github.com/user-attachments/assets/16dee8f4-ad66-4d1a-92b6-3d8049054384" />
+<img width="3840" height="2160" alt="comparison ac after" src="https://github.com/user-attachments/assets/89ced678-b330-4822-a831-48fd8db50e17" />
+
+
 ## Setup
 
 You need your disc image (`.cue` + `.bin`, any file names) of the European release in `game/`.
