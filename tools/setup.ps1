@@ -11,7 +11,7 @@
     - Visual Studio 2022 or its free Build Tools, with "Desktop development with C++"
       and "C++ Clang tools for Windows"
     - Python 3.12
-  and your disc image (.cue + .bin) of the European release (SCES-00842) in game\.
+  and your disc image (.cue + .bin) in game\ (supported discs: config\*\game.txt).
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\setup.ps1
@@ -40,7 +40,7 @@ if (-not $venv_ok -and -not $have_py) { Stop-Setup "Python 3.12 was not found. I
 
 Step "Finding your disc in game\"
 $cues = @(Get-ChildItem game\*.cue -ErrorAction SilentlyContinue)
-if (-not $cues) { Stop-Setup "No disc image found. Put the .cue and .bin files of your European Armored Core disc (SCES-00842) in the game folder." }
+if (-not $cues) { Stop-Setup "No disc image found. Put the .cue and .bin files of your Armored Core disc in the game folder." }
 if (-not $venv_ok) {
     Write-Host "Setting up Python packages (.venv)"
     if (Test-Path .venv) { Remove-Item -Recurse -Force .venv }   # (left half made by a failed try)
@@ -54,32 +54,40 @@ foreach ($g in Get-ChildItem config\*\game.txt) {
     $v = Select-String -Path $g -Pattern '^volume\s+(\S+)' | Select-Object -First 1
     if ($v) { $known[$v.Matches[0].Groups[1].Value] = $g.Directory.Name }
 }
-$cue = $null; $disc = $null
+# every supported disc in game\ is built in; the program plays whichever is there
+$found = @()
 foreach ($c in $cues) {
     $list = & $py -I tools\disc.py list $c.FullName 2>$null | Out-String
-    if ($list -match 'volume: (\S+)' -and $known.ContainsKey($Matches[1])) { $cue = $c; $disc = $known[$Matches[1]]; break }
+    if ($list -match 'volume: (\S+)' -and $known.ContainsKey($Matches[1])) {
+        $d = $known[$Matches[1]]
+        if (-not ($found | Where-Object { $_.Disc -eq $d })) { $found += [pscustomobject]@{ Cue = $c; Disc = $d } }
+        continue
+    }
     Write-Host "Not a supported disc: $($c.Name)"
 }
-if (-not $cue) { Stop-Setup "None of the disc images in game\ is supported. Supported so far: $(($known.Keys | Sort-Object) -join ', ')." }
-Write-Host "Disc: $($cue.Name) ($disc)"
+if (-not $found) { Stop-Setup "None of the disc images in game\ is supported. Supported so far: $(($known.Keys | Sort-Object) -join ', ')." }
+foreach ($f in $found) { Write-Host "Disc: $($f.Cue.Name) ($($f.Disc))" }
 
-Step "Extracting the game's files"
-Invoke-Checked $py -I tools\disc.py extract $cue.FullName build\$disc\disc
-Invoke-Checked $py -I tools\tarc.py extract build\$disc\disc\GG\COM\FDAT.T build\$disc\fdat
-Invoke-Checked $py -I tools\make_scene_configs.py build\$disc\fdat config\$disc\scene
+foreach ($f in $found) {
+    $cue = $f.Cue; $disc = $f.Disc
+    Step "Extracting the game's files ($disc)"
+    Invoke-Checked $py -I tools\disc.py extract $cue.FullName build\$disc\disc
+    Invoke-Checked $py -I tools\tarc.py extract build\$disc\disc\GG\COM\FDAT.T build\$disc\fdat
+    Invoke-Checked $py -I tools\make_scene_configs.py build\$disc\fdat config\$disc\scene
 
-Step "Splitting the code into functions"
-$configs = @(Get-Item config\$disc\main.yaml, config\$disc\engine20*.yaml) + @(Get-ChildItem config\$disc\scene\*.yaml)
-$i = 0
-foreach ($c in $configs) {
-    $i++; Write-Progress -Activity "Splitting" -Status $c.Name -PercentComplete (100 * $i / $configs.Count)
-    & $py -I -m splat split $c.FullName *> $null
-    if ($LASTEXITCODE) { Stop-Setup "Splitting $($c.Name) failed. Run: $py -I -m splat split $($c.FullName)" }
+    Step "Splitting the code into functions ($disc)"
+    $configs = @(Get-Item config\$disc\main.yaml, config\$disc\engine20*.yaml) + @(Get-ChildItem config\$disc\scene\*.yaml)
+    $i = 0
+    foreach ($c in $configs) {
+        $i++; Write-Progress -Activity "Splitting" -Status $c.Name -PercentComplete (100 * $i / $configs.Count)
+        & $py -I -m splat split $c.FullName *> $null
+        if ($LASTEXITCODE) { Stop-Setup "Splitting $($c.Name) failed. Run: $py -I -m splat split $($c.FullName)" }
+    }
+    Write-Progress -Activity "Splitting" -Completed
+
+    Step "Recompiling to C ($disc)"
+    Invoke-Checked $py -I tools\recompile.py $disc
 }
-Write-Progress -Activity "Splitting" -Completed
-
-Step "Recompiling to C"
-Invoke-Checked $py -I tools\recompile.py $disc
 
 Step "Building (the longest step)"
 & cmd /c "tools\build.cmd release"

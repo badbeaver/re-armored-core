@@ -1,0 +1,43 @@
+# splat config for disc/SCUS_941.82 (ac1-us), carried over from config/ac1-eu/main.yaml by tools/port_disc.py.
+name: SCUS_941.82
+sha1: ee884a2cb3ce30bc13255142fecd5a2f02ba04ad
+options:
+  basename: main
+  base_path: ../../build/ac1-us/split/main
+  target_path: ../../disc/SCUS_941.82
+  elf_path: build/main.elf
+  ld_script_path: main.ld
+  asm_path: asm
+  build_path: build
+  platform: psx
+  compiler: PSYQ
+  gp_value: 0x80039C5C
+  find_file_boundaries: True
+  o_as_suffix: True
+  use_legacy_include_asm: False
+  section_order: [".rodata", ".text", ".data", ".bss"]
+  symbol_addrs_path: [../../../../config/ac1-us/symbols.main.txt]
+  undefined_funcs_auto_path: undefined_funcs_auto.txt
+  undefined_syms_auto_path: undefined_syms_auto.txt
+  subalign: 2
+  ld_align_section_vram_end: False
+  ld_align_segment_vram_end: False
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+segments:
+  - name: header
+    type: header
+    start: 0x0
+  - name: main
+    type: code
+    start: 0x800
+    vram: 0x80011000
+    bss_size: 0x10DA0
+    subsegments:
+      - [0x800, rodata]
+      - [0x1664, asm]
+      - [0x20E84, data]
+      - { start: 0x29800, type: bss, vram: 0x8003A000 }
+  - [0x29800]

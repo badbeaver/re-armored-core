@@ -581,3 +581,29 @@ splat calls functions (harmless, never called).
 - The setup scripts find the disc by its volume ID in `config/*/game.txt`.
 - Checked identical to before: the 1x reference pictures, the save test's card, 157 mission
   and area map pictures (16:9, smooth motion, Human Plus 2) and the whole RAM in a mission.
+
+## One program, several discs
+
+- Every disc in `src/recomp/generated/` is built in. Each disc's C names start with its
+  folder name (`ac1_eu_main_80011000`, `ac1_eu_modules`), hook ids are shared
+  (`src/runtime/hooks.h`), and the generated `games.c` lists the discs. `main.c` opens the
+  disc image, finds whose program is on it, and `runtime_select_game` switches the
+  overlay slots and module tables to that disc before boot.
+
+## The US release (ac1-us, SCUS-94182)
+
+- The US engines are FDAT.T entries 201-204 (Europe: 205-208; Europe has four language
+  files at 201-204) and load at 8004ADA0 (Europe 8004B418); the scene modules at 801C4B40
+  (801C5208). They keep the European module names (ov205-ov208) so hooks carry over.
+- `tools/match_disc.py` lines the two discs' code up (difflib over instruction words with
+  their addresses masked; 97-99% of each module matches). A code address maps through
+  the matching run it lies in, checked against the calls to it within the same module
+  (overlays share addresses). A data address maps through the instructions that build it
+  in matching code (lui + low half, gp-relative, jal targets), by majority.
+- `tools/port_disc.py ac1-eu ac1-us` writes config/ac1-us from config/ac1-eu with that:
+  game.txt addresses, hooks.txt, entries, symbols, main/engine splat configs. The Human
+  Plus count comes out at 80039D20, the address of the known US cheat code.
+- Not carried over: the language menu (the US disc has none). The PAL music fix is off on
+  60 Hz discs (`pal 0`).
+- Checked: boots, intro skip, menus, New Game, the entrance test mission with HUD, area
+  map (menu style), Human Plus addresses. Still PAL timing (50 Hz, 256 lines): step 4.

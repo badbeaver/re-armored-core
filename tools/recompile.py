@@ -32,6 +32,8 @@ def game_info(disc: str, path: Path) -> str:
         if not line:
             continue
         key, _, value = line.partition(" ")
+        if key == "module":          # module pairs for tools/match_disc.py
+            continue
         if key not in STRINGS + NUMBERS:
             sys.exit(f"{path}:{n}: unknown key {key}")
         vals[key] = value.strip()

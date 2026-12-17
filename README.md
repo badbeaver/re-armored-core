@@ -131,7 +131,8 @@ tools\build.cmd release
 (so it works while the game runs). `build\clang-cl\Release\acrecomp.exe` (Linux:
 `build/linux/Release/acrecomp`) is the same program with a console, for the options below; a
 test boot: `acrecomp.exe --boot build\ac1-eu\disc\SCES_008.42 --cue "game\YOUR DISC.cue"`.
-`config/ac1-eu/scene/` is generated from your disc and can be regenerated at any time.
+Another release of a supported game gets its config from an existing one with
+`tools/port_disc.py` (see docs/PLAN.md). `config/ac1-eu/scene/` is generated from your disc and can be regenerated at any time.
 `src/recomp/generated/` is the same on both systems, so it can also be copied over.
 
 Optionally, check that the split rebuilds the originals byte for byte (needs WSL with a MIPS
@@ -180,6 +181,9 @@ for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps
 
 Memory cards are 128 KB raw `.mcd` images (`saves/card1.mcd` and `card2.mcd`, slots 1
 and 2 in the game, 15 saves each; a missing one is created blank). They work in other emulators too.
+European and US saves hold the same data, but each release lists only its own (the file
+names on the card differ). `tools/convert_saves.py us IN.mcd OUT.mcd` renames the European
+saves in a card image for the US release, `eu` the other way; the input is left as it is.
 
 ## Settings
 Press **F1** (or Start + Select together on a gamepad) for the settings overlay: graphics,

@@ -35,3 +35,11 @@ music_now       0x8004A60C
 
 # Sound library: per voice the sequence playing on it (52 bytes per voice)
 voice_seq       0x80040FAE
+
+# Code modules: name, file under build/<disc>/, load address. Modules with the same name
+# on two discs are the same code (tools/match_disc.py lines them up).
+module main    disc/SCES_008.42 0x80011000
+module ov205   fdat/0205.code   0x8004B418
+module ov206   fdat/0206.code   0x8004B418
+module ov207   fdat/0207.code   0x8004B418
+module ov208   fdat/0208.code   0x8004B418

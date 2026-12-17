@@ -269,7 +269,7 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
     case HOOK_MUSIC: {
         /* PAL fix for the music restart deadline (see config/hooks.txt) */
         static uint32_t seen;
-        if (!GI->music_deadline) break;
+        if (!GI->pal || !GI->music_deadline) break;   /* 60 Hz discs are right as they are */
         uint32_t deadline = mem_r32(GI->music_deadline), now = mem_r32(GI->music_now);
         if (deadline != seen) {
             int32_t left = (int32_t)(deadline - now);

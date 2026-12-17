@@ -1,0 +1,2 @@
+// Symbols for FDAT.T entry 205 (engine overlay at 0x8004B418). Addresses overlap other overlays.
+func_800B55E8 = 0x800B55E8; // type:func

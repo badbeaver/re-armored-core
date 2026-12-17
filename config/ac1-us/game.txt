@@ -1,0 +1,30 @@
+# Armored Core, USA (SCUS-94182): what the runtime needs to know about this disc.
+# Addresses carried over from config/ac1-eu by tools/match_disc.py.
+
+title           Armored Core
+region          USA
+volume          SCUS-94182
+exe             SCUS_941.82
+pal             0
+
+# Code modules (named like the European ones they match; the US engines are FDAT.T
+# entries 201-204, where the European disc has 205-208)
+module main    disc/SCUS_941.82 0x80011000
+module ov205   fdat/0201.code   0x8004ADA0
+module ov206   fdat/0202.code   0x8004ADA0
+module ov207   fdat/0203.code   0x8004ADA0
+module ov208   fdat/0204.code   0x8004ADA0
+
+# --- addresses (tools/port_disc.py from config/ac1-eu; everything below is rewritten)
+engine_lo       0x8004ADA0
+engine_hi       0x800CFDA0
+scene_lo        0x801C4B40
+scene_hi        0x801D0000
+hplus_count     0x80039D20
+hplus_player    0x800411F7
+weapon_206      0x80040FB8
+weapon_207      0x8019D95C
+weapon_207_ptr  0x80039D18
+music_deadline  0x80041BC4
+music_now       0x80049F94
+voice_seq       0x80040946
