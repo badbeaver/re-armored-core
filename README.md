@@ -14,6 +14,8 @@ Not affiliated with or endorsed by FromSoftware or Sony Interactive Entertainmen
 It does not look perfect, there are still some graphical glitches and bugs, but you
 can play through the entire game without any problems.
 
+This project has been done with AI assistance.
+
 ## Features
 
 - Mouse and keyboard controls (mouse aim and turning, rebindable keys) and modern gamepads
