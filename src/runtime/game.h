@@ -10,6 +10,7 @@ struct RecompModule;
 
 typedef struct GameInfo {
     const char *id, *title, *region, *volume, *exe;
+    const char *saves;   /* the memory card folder (next to the program), unless --saves */
     int pal;
     uint32_t engine_lo, engine_hi, scene_lo, scene_hi;
     uint32_t hplus_count, hplus_player;

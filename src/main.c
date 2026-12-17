@@ -11,7 +11,7 @@
  *     --frames N       exit after N video frames
  *     --dump FILE.bmp  save the last frame when exiting
  *     --shots N        with --dump, also save FILE-NNNNN.bmp every N frames
- *     --saves DIR      memory card folder (default: saves)
+ *     --saves DIR      memory card folder (default: the disc's, game.txt: saves, saves-us)
  *     --disc ID        with several discs in game/, play this one (ac1-eu, ac1-us; default: the first)
  *     --trace-from N   start tracing at frame N
  *     --turbo          don't pace to 50 (60) fps (hold Tab for the same in a window)
@@ -157,7 +157,7 @@ static int find_game(char *cue, size_t size) {
 }
 
 int main(int argc, char **argv) {
-    const char *exe = NULL, *cue = NULL, *saves_dir = "saves", *config = "acrecomp.ini";
+    const char *exe = NULL, *cue = NULL, *saves_dir = NULL, *config = "acrecomp.ini";
     int smoke = 0, cli_scale = 0, cli_widescreen = -1, cli_detail = -1, cli_subpixel = -1, cli_persp = -1, cli_double = -1, cli_renderer = -1, cli_aa = -1, cli_skip = -1, cli_lang = -2, cli_smooth = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--smoke")) smoke = 1;
@@ -246,7 +246,7 @@ int main(int argc, char **argv) {
         else fprintf(stderr, "[boot] disc not recognised; running %s\n", GI->id);
     }
     if (exe || cue) {
-        memcard_init(saves_dir);
+        memcard_init(saves_dir ? saves_dir : GI->saves);
         if (!g_headless) input_init(config);
         else g_render_scale = 1;           /* tests compare pictures at the original size */
         if (cli_scale) g_render_scale = cli_scale;

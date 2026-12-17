@@ -6,6 +6,7 @@ title           Armored Core
 region          Europe
 volume          SCES-00842
 exe             SCES_008.42
+saves           saves     # memory cards: saves/card1.mcd, card2.mcd
 pal             1
 rank            1   # several discs in game/: the lowest plays
 

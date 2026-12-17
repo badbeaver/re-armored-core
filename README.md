@@ -147,7 +147,7 @@ wsl -d Ubuntu -- env DISC=ac1-eu bash tools/split_build.sh main engine205 engine
 `--headless` (no window), `--frames N` (stop after N frames), `--dump FILE.bmp`
 (save the last frame), `--shots N` (with `--dump`, also save every Nth frame),
 `--press F:BUTTON` (scripted input for headless tests, e.g. `--press 320:cross`),
-`--turbo` (don't limit to 50/60 fps), `--saves DIR` (memory card folder, default `saves`),
+`--turbo` (don't limit to 50/60 fps), `--saves DIR` (memory card folder, default `saves`, `saves-us` for the US disc),
 `--disc ac1-eu|ac1-us` (with both discs in `game/`, which to play; default the US one, whose
 saves carry over to Project Phantasma),
 `--wav FILE` (record the audio, also headless), `--mute`, `--config FILE` (controls,
@@ -181,14 +181,15 @@ are timed for the full intro),
 Headless runs stop by themselves when stuck: exit code 4 (picture frozen) or 5 (no frames
 for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps repeating.
 
-Memory cards are 128 KB raw `.mcd` images (`saves/card1.mcd` and `card2.mcd`, slots 1
-and 2 in the game, 15 saves each; a missing one is created blank). They work in other emulators too.
+Memory cards are 128 KB raw `.mcd` images (`card1.mcd` and `card2.mcd`, slots 1
+and 2 in the game, 15 saves each; a missing one is created blank) in `saves/` for the
+European disc and `saves-us/` for the US one. They work in other emulators too.
 European and US saves hold the same data, but each release lists only its own (the file
 names on the card differ). To take your European saves to the US release, double-click
 **`Convert saves to US.cmd`** in the main folder (Linux: `sh convert-saves-to-us.sh`). It
 writes US copies of `saves/card1.mcd` and `card2.mcd` to `saves-us/` and leaves your cards
-as they are; a card already in `saves-us/` is never overwritten. Start the US game with
-`--saves saves-us` to use them. For other cards or the other way round:
+as they are; a card already in `saves-us/` is never overwritten. The US game uses
+`saves-us/` by itself. For other cards or the other way round:
 `tools/convert_saves.py us|eu IN.mcd OUT.mcd` (needs Python 3).
 
 ## Settings
