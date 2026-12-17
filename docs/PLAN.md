@@ -511,7 +511,7 @@ splat calls functions (harmless, never called).
 ## Linux port
 
 - Ubuntu 26.04 (WSL 2), clang 21. The recompiler gives the same 184 files there. SDL3 and
-  ImGui are built from source (`cmake/linux_libs.cmake`), since vcpkg would build 73 packages.
+  ImGui are built from source (`cmake/libs.cmake`, now on Windows too), since vcpkg would build 73 packages.
   `-fno-strict-aliasing`, as clang-cl behaves.
 - Checks: 1x reference pictures 9 of 9 the same as on Windows; save test at 4x with MSAA and
   smooth motion gives the same card, and its 79 pictures match up to rounding (at most 0.04%

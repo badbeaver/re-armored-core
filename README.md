@@ -1,79 +1,115 @@
-# armored-core-recomp
+# Re-Armored Core
 
-A static recompilation of the original PlayStation *Armored Core* (1997) into a
-native Windows or Linux executable, with:
+A static recompilation of the original PlayStation *Armored Core* (1997) into a native
+Windows or Linux program. The game's machine code is translated to C ahead of time and
+built together with a new runtime for the PlayStation's hardware: not an emulator.
 
-- Optional **mouse + keyboard** controls (mouse aim/turn, rebindable keys)
-- **Modern gamepad** support with both analog sticks (SDL3)
-- **Better graphics**: higher internal resolution, widescreen, texture
-  filtering, perspective-correct texturing, unlocked framerate where feasible
+**This repository contains no game code or assets.** You need your own disc of the
+**European release (SCES-00842)**; the tools read it while building, and the program you
+build is for your own use. Other releases (US, Japan) are not supported yet.
 
-This repository contains **no game code or assets**. You need your own legally
-obtained disc; the tools here read it at build time.
+Not affiliated with or endorsed by FromSoftware or Sony Interactive Entertainment.
+*Armored Core* is a trademark of FromSoftware, Inc.
+
+## Features
+
+- Mouse and keyboard controls (mouse aim and turning, rebindable keys) and modern gamepads
+  with both analog sticks
+- Higher internal resolution with anti-aliasing, or the original 1x look
+- Widescreen (16:9) in missions, the garage, menus and the area map
+- Smooth motion: in-between pictures for high refresh rate screens
+- A CRT shader with presets
+- An in-game settings menu (F1): graphics, CRT, sound volumes, controls, language
+- A second memory card, always inserted
+- Lock-on markers that stay on their target
+- "Playing Armored Core" in Discord (optional)
+- Debug options: invincibility, frozen enemies, Human Plus level
 
 ## Setup
-Needs Visual Studio 2022 (C++ with clang-cl), vcpkg at `C:\Tools\vcpkg` (or `VCPKG_ROOT`),
-Python 3.12, and your disc dump in `game/`.
+
+You need your disc image (`.cue` + `.bin`, any file names) of the European release in `game/`.
+One command then does everything: it extracts the game's code from your disc, recompiles it
+and builds the program. That takes about 15 minutes, and running it again is safe.
+
+### Windows
+
+Install once:
+
+- **Visual Studio 2022** (or its free Build Tools) with *Desktop development with C++* and
+  *C++ Clang tools for Windows*. The Build Tools with exactly those, from PowerShell:
+  ```powershell
+  winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Llvm.Clang --add Microsoft.VisualStudio.Component.VC.CMake.Project --includeRecommended"
+  ```
+- **Python 3.12**: `winget install Python.Python.3.12`
+
+Then, in this folder:
 
 ```powershell
-py -3.12 -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt
-.\.venv\Scripts\python -I tools\disc.py list "game\Armored Core (Europe).cue"
-tools\build.cmd debug
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1
 ```
 
-Split the code into functions and check the split rebuilds the originals exactly:
-
-```powershell
-.\.venv\Scripts\python -I tools\disc.py extract "game\Armored Core (Europe).cue" build\disc
-.\.venv\Scripts\python -I tools\tarc.py extract build\disc\GG\COM\FDAT.T build\fdat
-.\.venv\Scripts\python -I tools\make_scene_configs.py build\fdat config\scene
-foreach ($c in @(Get-Item config\main.yaml, config\engine20*.yaml) + @(Get-ChildItem config\scene\*.yaml)) { .\.venv\Scripts\python -I -m splat split $c.FullName }
-wsl -d Ubuntu -- bash tools/split_build.sh main engine205 engine206 engine207 engine208 $(ls config/scene | % { $_ -replace '.yaml','' })
-```
-
-(`config/scene/` is generated from your disc and can be regenerated at any time.)
-
-Recompile to C, build, and run the test boot:
-
-```powershell
-.\.venv\Scripts\python -I tools\recompile.py
-tools\build.cmd debug
-.\build\clang-cl\Debug\acrecomp.exe --boot build\disc\SCES_008.42 --cue "game\Armored Core (Europe).cue"
-```
-
-To play, run `tools\build.cmd release` and double-click `Armored Core.exe` in this folder. It
-finds the disc in `game/` by itself, and keeps `saves/`, `acrecomp.ini` and a log of the last
-run (`acrecomp.log`) next to it. To move the game elsewhere, take `Armored Core.exe`, `SDL3.dll`,
-`game/`, `saves/` and `acrecomp.ini` along (another PC also needs the Visual C++ 2015-2022 x64
-runtime).
-
-`build\clang-cl\Release\acrecomp.exe` is the same program with a console, for the options below.
-`tools\build.cmd dev` makes the same build in `build\clang-cl-dev`, so it works while the game runs.
+and double-click `Armored Core.exe`. It finds the disc in `game/` by itself, and keeps `saves/`,
+`acrecomp.ini` and a log of the last run (`acrecomp.log`) next to it. It is a single file that
+needs nothing else installed: to move the game, take `Armored Core.exe`, `game/`, `saves/` and
+`acrecomp.ini` along.
 
 ### Linux
 
-Works the same with clang instead of Visual Studio, and without vcpkg: the build downloads
-SDL3 and Dear ImGui itself. On Debian or Ubuntu:
+On Debian or Ubuntu, install once:
 
 ```sh
 sudo apt install clang cmake ninja-build git python3-venv pkg-config \
   libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
   libwayland-dev libxkbcommon-dev libdecor-0-dev libegl-dev libgl-dev \
   libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -I tools/disc.py extract "game/Armored Core (Europe).cue" build/disc
-.venv/bin/python -I tools/tarc.py extract build/disc/GG/COM/FDAT.T build/fdat
-.venv/bin/python -I tools/make_scene_configs.py build/fdat config/scene
-for c in config/main.yaml config/engine20*.yaml config/scene/*.yaml; do .venv/bin/python -I -m splat split $c; done
-.venv/bin/python -I tools/recompile.py
-tools/build.sh release
 ```
 
-This puts `Armored Core` in this folder: one file that finds `game/` like the Windows one. It
-runs on distributions at least as new as the one it was built on, with OpenGL 3.3. Started
-from a terminal it writes its messages there instead of to `acrecomp.log`. The program for
-the options below is `build/linux/Release/acrecomp`. `src/recomp/generated/` is the same on
-both systems, so it can also be copied over instead of made again.
+On Arch:
+
+```sh
+sudo pacman -S --needed clang cmake ninja git python pkgconf libx11 libxext libxrandr libxcursor libxi libxss libxfixes libxtst wayland libxkbcommon libdecor mesa alsa-lib libpulse pipewire systemd-libs dbus
+```
+
+(other distributions: the same tools, and the development packages of X11, Wayland, OpenGL,
+ALSA, PulseAudio, PipeWire, udev and D-Bus). Then, in this folder:
+
+```sh
+sh tools/setup.sh
+```
+
+and start `./Armored Core`: one file that finds `game/` like the Windows one. It runs on
+distributions at least as new as the one it was built on, with OpenGL 3.3. Started from a
+terminal it writes its messages there instead of to `acrecomp.log`.
+
+### What the setup does, step by step
+
+For working on the code. SDL3 and Dear ImGui are downloaded by the build in fixed versions
+and built into the program (`cmake/libs.cmake`). On Windows (on Linux the same with
+`.venv/bin/python`, `/` and `tools/build.sh`):
+
+```powershell
+py -3.12 -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt
+.\.venv\Scripts\python -I tools\disc.py extract "game\YOUR DISC.cue" build\disc
+.\.venv\Scripts\python -I tools\tarc.py extract build\disc\GG\COM\FDAT.T build\fdat
+.\.venv\Scripts\python -I tools\make_scene_configs.py build\fdat config\scene
+foreach ($c in @(Get-Item config\main.yaml, config\engine20*.yaml) + @(Get-ChildItem config\scene\*.yaml)) { .\.venv\Scripts\python -I -m splat split $c.FullName }
+.\.venv\Scripts\python -I tools\recompile.py
+tools\build.cmd release
+```
+
+`tools\build.cmd debug` makes a debug build, `dev` the release build in `build\clang-cl-dev`
+(so it works while the game runs). `build\clang-cl\Release\acrecomp.exe` (Linux:
+`build/linux/Release/acrecomp`) is the same program with a console, for the options below; a
+test boot: `acrecomp.exe --boot build\disc\SCES_008.42 --cue "game\YOUR DISC.cue"`.
+`config/scene/` is generated from your disc and can be regenerated at any time.
+`src/recomp/generated/` is the same on both systems, so it can also be copied over.
+
+Optionally, check that the split rebuilds the originals byte for byte (needs WSL with a MIPS
+toolchain; not needed to play):
+
+```powershell
+wsl -d Ubuntu -- bash tools/split_build.sh main engine205 engine206 engine207 engine208 $(ls config/scene | % { $_ -replace '.yaml','' })
+```
 
 ### Options
 
@@ -253,3 +289,9 @@ plugged in at any time; `invert_look` and `deadzone` are in the ini.
 Status: playable with keyboard and mouse or gamepad: intro movie, menus, pilot name, memory card saves, and
 missions with full sound (SPU effects, reverb, XA music). Upscaled rendering, widescreen
 hack, and an in-game settings overlay. See [docs/PLAN.md](docs/PLAN.md).
+
+## Licence
+
+The code in this repository is under the [MIT licence](LICENSE). It does not cover the game
+itself, nor anything generated from your disc (`src/recomp/generated/`, `build/`), which
+stays yours to keep and not to share.

@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(armored_core_recomp C CXX)
+# Windows: the C/C++ runtime built in too, so the program needs no Visual C++ redistributable.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+project(re_armored_core C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -12,12 +14,7 @@ if(NOT MSVC)
   add_link_options(-static-libgcc $<$<LINK_LANGUAGE:CXX>:-static-libstdc++>)
 endif()
 
-if(WIN32)
-  find_package(SDL3 CONFIG REQUIRED)
-  find_package(imgui CONFIG REQUIRED)
-else()
-  include(cmake/linux_libs.cmake)
-endif()
+include(cmake/libs.cmake)
 
 # Watch build (preset clang-cl-watch): every game store can be reported, see
 # AC_WATCH in src/runtime/diag.c. Slower; only for finding game variables.
@@ -61,13 +58,6 @@ add_executable(player WIN32 src/main.c)
 set_target_properties(player PROPERTIES OUTPUT_NAME "Armored Core")
 target_compile_definitions(player PRIVATE ACRECOMP_PLAYER)
 target_link_libraries(player PRIVATE runtime SDL3::SDL3)
-
-# Copy SDL3.dll next to the executable.
-if(WIN32)
-  add_custom_command(TARGET acrecomp POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:acrecomp> $<TARGET_FILE_DIR:acrecomp>
-    COMMAND_EXPAND_LISTS)
-endif()
 
 # Gamepad mapping test against an SDL virtual gamepad (no hardware needed).
 add_executable(input_test tests/input_test.c src/runtime/input.c)

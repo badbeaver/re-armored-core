@@ -1,7 +1,7 @@
-# SDL3 and Dear ImGui on Linux: built from their released sources into the program, in the
-# versions vcpkg gives the Windows build (vcpkg would also build all of X11 and Wayland
-# here). SDL uses the headers of the installed system and loads the system's own window
-# and sound libraries when the game starts, so a PC without one of them still works.
+# SDL3 and Dear ImGui: downloaded in fixed, checked versions and built into the program, so
+# nothing else needs installing and the program is one file (no SDL3.dll). On Linux, SDL uses
+# the headers of the installed system and loads the system's own window and sound libraries
+# when the game starts, so a PC without one of them still works.
 include(FetchContent)
 set(SDL_SHARED OFF)
 set(SDL_STATIC ON)
