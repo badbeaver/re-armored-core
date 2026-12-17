@@ -84,7 +84,8 @@ int gpu_field(void);
 
 /* CD-ROM drive. */
 int cdrom_open(const char *cue_path);
-#define GAME_EXE "SCES_008.42"            /* the program on the European disc */
+#include "game.h"
+#define GAME_EXE (GI->exe)                 /* the program on the disc (game.h) */
 uint32_t cdrom_load_file(const char *name, uint8_t *buf, uint32_t max);
 uint32_t cdrom_read(uint32_t addr);
 void cdrom_write(uint32_t addr, uint32_t v);

@@ -1,0 +1,44 @@
+# splat config: main executable SCES_008.42 (Europe, SCES-00842).
+# Paths are relative to base_path; all output is generated (git-ignored).
+name: SCES_008.42
+sha1: 839b66d9b9a31df05f4ae1a46a10fc225f920ab7
+options:
+  basename: main
+  base_path: ../../build/ac1-eu/split/main
+  target_path: ../../disc/SCES_008.42
+  elf_path: build/main.elf
+  ld_script_path: main.ld
+  asm_path: asm
+  build_path: build
+  platform: psx
+  compiler: PSYQ
+  gp_value: 0x8003A288
+  find_file_boundaries: True
+  o_as_suffix: True
+  use_legacy_include_asm: False
+  section_order: [".rodata", ".text", ".data", ".bss"]
+  symbol_addrs_path: [../../../../config/ac1-eu/symbols.main.txt]
+  undefined_funcs_auto_path: undefined_funcs_auto.txt
+  undefined_syms_auto_path: undefined_syms_auto.txt
+  subalign: 2
+  ld_align_section_vram_end: False
+  ld_align_segment_vram_end: False
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+segments:
+  - name: header
+    type: header
+    start: 0x0
+  - name: main
+    type: code
+    start: 0x800
+    vram: 0x80011000
+    bss_size: 0x10C18
+    subsegments:
+      - [0x800, rodata]
+      - [0x1648, asm]
+      - [0x21448, data]
+      - { start: 0x2A000, type: bss, vram: 0x8003A800 }
+  - [0x2A000]

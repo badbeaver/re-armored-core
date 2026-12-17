@@ -10,13 +10,13 @@ Usage:
   line, # comments), e.g. code that runs when setjmp "returns" a second time.
   MODULE = prefix:asm_dir[:resident]
     prefix   C name prefix, e.g. main or ov205
-    asm_dir  splat asm folder, e.g. build/split/main/asm
+    asm_dir  splat asm folder, e.g. build/ac1-eu/split/main/asm
     resident the module is always loaded (the main exe), so other modules may
              call its functions directly; calls into non-resident modules
              (swappable overlays) are dispatched through recomp_call at run time.
 
 Example:
-  python tools/recomp/recomp.py src/recomp/generated main:build/split/main/asm:resident ov205:build/split/engine205/asm
+  python tools/recomp/recomp.py src/recomp/generated/ac1-eu main:build/ac1-eu/split/main/asm:resident ov205:build/ac1-eu/split/engine205/asm
 """
 from __future__ import annotations
 

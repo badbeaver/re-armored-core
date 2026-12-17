@@ -2,8 +2,8 @@
 
 Usage:
   python tools/disc.py list    "game/Armored Core (Europe).cue"
-  python tools/disc.py extract "game/...cue"  build/disc      # everything
-  python tools/disc.py extract "game/...cue"  build/disc SYSTEM.CNF
+  python tools/disc.py extract "game/...cue"  build/ac1-eu/disc      # everything
+  python tools/disc.py extract "game/...cue"  build/ac1-eu/disc SYSTEM.CNF
 """
 from __future__ import annotations
 
@@ -42,7 +42,12 @@ class Disc:
         path = os.path.join(base, m.group(1))
         if os.path.exists(path):
             return path
-        # The .bin was renamed after the .cue was written: use the only .bin present.
+        # The .bin was renamed after the .cue was written: the .bin named like the .cue (as the
+        # game does, cdrom.c), else the only .bin present.
+        same = os.path.splitext(cue_path)[0] + ".bin"
+        if os.path.exists(same):
+            print(f"# note: cue names '{m.group(1)}', using '{os.path.basename(same)}'", file=sys.stderr)
+            return same
         bins = [n for n in os.listdir(base or ".") if n.lower().endswith(".bin")]
         if len(bins) == 1:
             print(f"# note: cue names '{m.group(1)}', using '{bins[0]}'", file=sys.stderr)

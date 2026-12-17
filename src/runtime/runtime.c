@@ -18,9 +18,9 @@ typedef struct Slot {
     const RecompModule *current;
     int dirty;
 } Slot;
-static Slot slots[] = {
-    {"engine", 0x8004B418u, 0x800D0418u, NULL, 1}, /* FDAT.T 205-208 */
-    {"scene", 0x801C5208u, 0x801D0000u, NULL, 1},  /* FDAT.T scene modules */
+static Slot slots[] = {   /* where: game.h, set by runtime_init */
+    {"engine", 0, 0, NULL, 1}, /* FDAT.T 205-208 */
+    {"scene", 0, 0, NULL, 1},  /* FDAT.T scene modules */
 };
 #define NSLOTS (sizeof slots / sizeof slots[0])
 static const RecompModule *resident;
@@ -142,6 +142,8 @@ int runtime_function_count(void) {
 void runtime_init(void) {
     g_cpu = &cpu;
     memset(&cpu, 0, sizeof cpu);
+    slots[0].lo = GI->engine_lo; slots[0].hi = GI->engine_hi;
+    slots[1].lo = GI->scene_lo; slots[1].hi = GI->scene_hi;
     bios_init();
     gpu_init();
     gte_reset(&cpu);

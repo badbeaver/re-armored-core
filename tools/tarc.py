@@ -7,7 +7,7 @@ Format (all little-endian):
 Sizes are whole sectors, so entries carry trailing padding.
 
 Usage:
-  python tools/tarc.py check   build/disc            # validate every .T under a folder
+  python tools/tarc.py check   build/ac1-eu/disc            # validate every .T under a folder
   python tools/tarc.py list    FILE.T                # entries with a guessed type
   python tools/tarc.py extract FILE.T OUT_DIR
 """

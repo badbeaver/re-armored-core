@@ -1,0 +1,40 @@
+# splat config: FDAT.T entry 205, engine overlay loaded at 0x8004B418
+# (likely the menu/garage/briefing engine). Extract with:
+#   python tools/tarc.py extract build/disc/GG/COM/FDAT.T build/fdat
+name: FDAT_0205
+sha1: 8206d4778e5f41a9977a566a6f38593bc2018dc6
+options:
+  basename: engine205
+  base_path: ../../build/ac1-eu/split/engine205
+  target_path: ../../fdat/0205.code
+  elf_path: build/engine205.elf
+  ld_script_path: engine205.ld
+  asm_path: asm
+  build_path: build
+  platform: psx
+  compiler: PSYQ
+  gp_value: 0x8003A288
+  find_file_boundaries: True
+  o_as_suffix: True
+  use_legacy_include_asm: False
+  section_order: [".rodata", ".text", ".data", ".bss"]
+  symbol_addrs_path: [../../../../config/ac1-eu/symbols.main.txt, ../../../../config/ac1-eu/symbols.ov205.txt]
+  undefined_funcs_auto_path: undefined_funcs_auto.txt
+  undefined_syms_auto_path: undefined_syms_auto.txt
+  subalign: 2
+  ld_align_section_vram_end: False
+  ld_align_segment_vram_end: False
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+segments:
+  - name: engine205
+    type: code
+    start: 0x0
+    vram: 0x8004B418
+    subsegments:
+      - [0x0, rodata]      # pointer tables before the first function
+      - [0x29D0, asm]
+      - [0x6C000, data]    # tables, strings, etc. after the last function
+  - [0x85000]

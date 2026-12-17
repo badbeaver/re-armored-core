@@ -48,22 +48,28 @@ if (-not $venv_ok) {
 }
 $py = '.venv\Scripts\python.exe'
 Invoke-Checked $py -m pip install -q --disable-pip-version-check -r requirements.txt
-$cue = $null
+# the supported discs: config\<disc>\game.txt names each one's volume ID
+$known = @{}
+foreach ($g in Get-ChildItem config\*\game.txt) {
+    $v = Select-String -Path $g -Pattern '^volume\s+(\S+)' | Select-Object -First 1
+    if ($v) { $known[$v.Matches[0].Groups[1].Value] = $g.Directory.Name }
+}
+$cue = $null; $disc = $null
 foreach ($c in $cues) {
     $list = & $py -I tools\disc.py list $c.FullName 2>$null | Out-String
-    if ($list -match 'volume: SCES-00842') { $cue = $c; break }
-    Write-Host "Not the European Armored Core disc: $($c.Name)"
+    if ($list -match 'volume: (\S+)' -and $known.ContainsKey($Matches[1])) { $cue = $c; $disc = $known[$Matches[1]]; break }
+    Write-Host "Not a supported disc: $($c.Name)"
 }
-if (-not $cue) { Stop-Setup "None of the disc images in game\ is the European release of Armored Core (SCES-00842), the only one supported so far." }
-Write-Host "Disc: $($cue.Name)"
+if (-not $cue) { Stop-Setup "None of the disc images in game\ is supported. Supported so far: $(($known.Keys | Sort-Object) -join ', ')." }
+Write-Host "Disc: $($cue.Name) ($disc)"
 
 Step "Extracting the game's files"
-Invoke-Checked $py -I tools\disc.py extract $cue.FullName build\disc
-Invoke-Checked $py -I tools\tarc.py extract build\disc\GG\COM\FDAT.T build\fdat
-Invoke-Checked $py -I tools\make_scene_configs.py build\fdat config\scene
+Invoke-Checked $py -I tools\disc.py extract $cue.FullName build\$disc\disc
+Invoke-Checked $py -I tools\tarc.py extract build\$disc\disc\GG\COM\FDAT.T build\$disc\fdat
+Invoke-Checked $py -I tools\make_scene_configs.py build\$disc\fdat config\$disc\scene
 
 Step "Splitting the code into functions"
-$configs = @(Get-Item config\main.yaml, config\engine20*.yaml) + @(Get-ChildItem config\scene\*.yaml)
+$configs = @(Get-Item config\$disc\main.yaml, config\$disc\engine20*.yaml) + @(Get-ChildItem config\$disc\scene\*.yaml)
 $i = 0
 foreach ($c in $configs) {
     $i++; Write-Progress -Activity "Splitting" -Status $c.Name -PercentComplete (100 * $i / $configs.Count)
@@ -73,9 +79,10 @@ foreach ($c in $configs) {
 Write-Progress -Activity "Splitting" -Completed
 
 Step "Recompiling to C"
-Invoke-Checked $py -I tools\recompile.py
+Invoke-Checked $py -I tools\recompile.py $disc
 
 Step "Building (the longest step)"
+$env:ACRECOMP_DISC = $disc
 & cmd /c "tools\build.cmd release"
 if ($LASTEXITCODE) { Stop-Setup "The build failed; the messages above say why." }
 

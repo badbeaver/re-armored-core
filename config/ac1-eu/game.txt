@@ -1,0 +1,37 @@
+# Armored Core, Europe (SCES-00842): what the runtime needs to know about this disc.
+# tools/recompile.py turns it into the table src/runtime/game.h describes. An address
+# that is missing (or 0) means the disc has no such thing.
+
+title           Armored Core
+region          Europe
+volume          SCES-00842
+exe             SCES_008.42
+pal             1
+
+# Overlay slots: the engine (FDAT.T 205-208) and the scene modules
+engine_lo       0x8004B418
+engine_hi       0x800D0418
+scene_lo        0x801C5208
+scene_hi        0x801D0000
+
+# Human Plus: the operation count (main, saved) and the player's copy made at mission start
+hplus_count     0x8003A360
+hplus_player    0x8004185F
+
+# Weapon panel: engine 206 keeps weapon in use / chosen at weapon_206; engine 207 in the
+# player's data (pointer at weapon_207_ptr, +18h); the hud hook's GLOBAL tells them apart
+weapon_206      0x80041620
+weapon_207      0x8019E014
+weapon_207_ptr  0x8003A358
+
+# Language menu (Europe only): return addresses of its screen fade, confirm sound and pad read
+lang_mask_ra    0x80099C24
+lang_beep_ra    0x80099E08
+lang_pad_ra     0x80099D1C
+
+# Mission music restart deadline and the frame counter it is set against (PAL fix)
+music_deadline  0x80042234
+music_now       0x8004A60C
+
+# Sound library: per voice the sequence playing on it (52 bytes per voice)
+voice_seq       0x80040FAE

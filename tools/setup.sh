@@ -45,30 +45,35 @@ if ! .venv/bin/python -m pip --version >/dev/null 2>&1; then
 fi
 PY=.venv/bin/python
 $PY -m pip install -q --disable-pip-version-check -r requirements.txt
-cue=
+# the supported discs: config/<disc>/game.txt names each one's volume ID
+cue=; disc=
 for c in game/*.cue; do
-    if $PY -I tools/disc.py list "$c" 2>&1 | grep -q 'volume: SCES-00842'; then cue=$c; break; fi
-    echo "Not the European Armored Core disc: $c"
+    vol=$($PY -I tools/disc.py list "$c" 2>/dev/null | sed -n 's/^# volume: //p')
+    for g in config/*/game.txt; do
+        if [ -n "$vol" ] && grep -qE "^volume[[:space:]]+$vol\$" "$g"; then cue=$c; disc=$(basename "$(dirname "$g")"); break; fi
+    done
+    [ -n "$cue" ] && break
+    echo "Not a supported disc: $c"
 done
-[ -n "$cue" ] || fail "None of the disc images in game/ is the European release of Armored Core (SCES-00842), the only one supported so far."
-echo "Disc: $cue"
+[ -n "$cue" ] || fail "None of the disc images in game/ is supported. Supported so far: $(sed -n 's/^volume[[:space:]]*//p' config/*/game.txt | tr '\n' ' ')"
+echo "Disc: $cue ($disc)"
 
 step "Extracting the game's files"
-$PY -I tools/disc.py extract "$cue" build/disc
-$PY -I tools/tarc.py extract build/disc/GG/COM/FDAT.T build/fdat
-$PY -I tools/make_scene_configs.py build/fdat config/scene
+$PY -I tools/disc.py extract "$cue" build/$disc/disc
+$PY -I tools/tarc.py extract build/$disc/disc/GG/COM/FDAT.T build/$disc/fdat
+$PY -I tools/make_scene_configs.py build/$disc/fdat config/$disc/scene
 
 step "Splitting the code into functions"
-for c in config/main.yaml config/engine20*.yaml config/scene/*.yaml; do
+for c in config/$disc/main.yaml config/$disc/engine20*.yaml config/$disc/scene/*.yaml; do
     printf '\r%s   ' "$c"
     $PY -I -m splat split "$c" >/dev/null 2>&1 || fail "Splitting $c failed. Run: $PY -I -m splat split $c"
 done
 echo
 
 step "Recompiling to C"
-$PY -I tools/recompile.py
+$PY -I tools/recompile.py $disc
 
 step "Building (the longest step)"
-sh tools/build.sh release
+ACRECOMP_DISC=$disc sh tools/build.sh release
 
 printf '\nDone. Start the game with "./Armored Core" in this folder.\n'

@@ -109,32 +109,36 @@ terminal it writes its messages there instead of to `acrecomp.log`.
 
 ### What the setup does, step by step
 
-For working on the code. SDL3 and Dear ImGui are downloaded by the build in fixed versions
-and built into the program (`cmake/libs.cmake`). On Windows (on Linux the same with
-`.venv/bin/python`, `/` and `tools/build.sh`):
+For working on the code. Everything that depends on the disc is in `config/<disc>/`, one
+folder per supported disc (`ac1-eu`: Armored Core, Europe): the split configs, the runtime
+hooks (`hooks.txt`) and `game.txt` (the disc's ID and the game addresses the runtime uses).
+What is made from your disc goes to `build/<disc>/` and `src/recomp/generated/<disc>/`. SDL3
+and Dear ImGui are downloaded by the build in fixed versions and built into the program
+(`cmake/libs.cmake`). On Windows (on Linux the same with `.venv/bin/python`, `/`,
+`tools/build.sh`, and `ACRECOMP_DISC=ac1-eu` in front of it):
 
 ```powershell
 py -3.12 -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt
-.\.venv\Scripts\python -I tools\disc.py extract "game\YOUR DISC.cue" build\disc
-.\.venv\Scripts\python -I tools\tarc.py extract build\disc\GG\COM\FDAT.T build\fdat
-.\.venv\Scripts\python -I tools\make_scene_configs.py build\fdat config\scene
-foreach ($c in @(Get-Item config\main.yaml, config\engine20*.yaml) + @(Get-ChildItem config\scene\*.yaml)) { .\.venv\Scripts\python -I -m splat split $c.FullName }
-.\.venv\Scripts\python -I tools\recompile.py
-tools\build.cmd release
+.\.venv\Scripts\python -I tools\disc.py extract "game\YOUR DISC.cue" build\ac1-eu\disc
+.\.venv\Scripts\python -I tools\tarc.py extract build\ac1-eu\disc\GG\COM\FDAT.T build\ac1-eu\fdat
+.\.venv\Scripts\python -I tools\make_scene_configs.py build\ac1-eu\fdat config\ac1-eu\scene
+foreach ($c in @(Get-Item config\ac1-eu\main.yaml, config\ac1-eu\engine20*.yaml) + @(Get-ChildItem config\ac1-eu\scene\*.yaml)) { .\.venv\Scripts\python -I -m splat split $c.FullName }
+.\.venv\Scripts\python -I tools\recompile.py ac1-eu
+$env:ACRECOMP_DISC = "ac1-eu"; tools\build.cmd release
 ```
 
 `tools\build.cmd debug` makes a debug build, `dev` the release build in `build\clang-cl-dev`
 (so it works while the game runs). `build\clang-cl\Release\acrecomp.exe` (Linux:
 `build/linux/Release/acrecomp`) is the same program with a console, for the options below; a
-test boot: `acrecomp.exe --boot build\disc\SCES_008.42 --cue "game\YOUR DISC.cue"`.
-`config/scene/` is generated from your disc and can be regenerated at any time.
+test boot: `acrecomp.exe --boot build\ac1-eu\disc\SCES_008.42 --cue "game\YOUR DISC.cue"`.
+`config/ac1-eu/scene/` is generated from your disc and can be regenerated at any time.
 `src/recomp/generated/` is the same on both systems, so it can also be copied over.
 
 Optionally, check that the split rebuilds the originals byte for byte (needs WSL with a MIPS
 toolchain; not needed to play):
 
 ```powershell
-wsl -d Ubuntu -- bash tools/split_build.sh main engine205 engine206 engine207 engine208 $(ls config/scene | % { $_ -replace '.yaml','' })
+wsl -d Ubuntu -- env DISC=ac1-eu bash tools/split_build.sh main engine205 engine206 engine207 engine208 $(ls config/ac1-eu/scene | % { $_ -replace '.yaml','' })
 ```
 
 ### Options

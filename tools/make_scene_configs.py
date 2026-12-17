@@ -7,10 +7,12 @@ after the last `jr ra` + delay slot. Some modules (44, 74, 92) have other data w
 between the table and the code.
 
 Usage (repo root):
-  python -I tools/make_scene_configs.py build/fdat config/scene
+  python -I tools/make_scene_configs.py build/ac1-eu/fdat config/ac1-eu/scene
+The disc's folder name (ac1-eu) and gp value come from the config folder (its main.yaml).
 Prints the module numbers it wrote, one per line.
 """
 import hashlib
+import re
 import struct
 import sys
 from pathlib import Path
@@ -25,7 +27,7 @@ name: FDAT_{n:04d}
 sha1: {sha1}
 options:
   basename: scene{n:03d}
-  base_path: ../../build/split/scene{n:03d}
+  base_path: ../../../build/{disc}/split/scene{n:03d}
   target_path: ../../fdat/{n:04d}.code
   elf_path: build/scene{n:03d}.elf
   ld_script_path: scene{n:03d}.ld
@@ -33,12 +35,12 @@ options:
   build_path: build
   platform: psx
   compiler: PSYQ
-  gp_value: 0x8003A288
+  gp_value: {gp}
   find_file_boundaries: True
   o_as_suffix: True
   use_legacy_include_asm: False
   section_order: [".rodata", ".text", ".data", ".bss"]
-  symbol_addrs_path: [../../../config/symbols.main.txt]
+  symbol_addrs_path: [../../../../config/{disc}/symbols.main.txt]
   undefined_funcs_auto_path: undefined_funcs_auto.txt
   undefined_syms_auto_path: undefined_syms_auto.txt
   subalign: 2
@@ -78,6 +80,8 @@ def boundaries(data: bytes):
 def main():
     fdat, out = Path(sys.argv[1]), Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
+    disc = out.resolve().parent.name
+    gp = re.search(r"gp_value: (0x[0-9A-Fa-f]+)", (out.parent / "main.yaml").read_text()).group(1)
     for n in ENTRIES:
         path = fdat / f"{n:04d}.code"
         if not path.exists():
@@ -95,7 +99,7 @@ def main():
         if ce < len(data):
             subs.append(f"      - [0x{ce:X}, data]")
         (out / f"scene{n:03d}.yaml").write_text(TEMPLATE.format(
-            n=n, sha1=hashlib.sha1(data).hexdigest(), size=len(data), subsegments="\n".join(subs)))
+            n=n, disc=disc, gp=gp, sha1=hashlib.sha1(data).hexdigest(), size=len(data), subsegments="\n".join(subs)))
         print(n)
 
 

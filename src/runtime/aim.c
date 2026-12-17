@@ -31,15 +31,16 @@ int aim_in_mission(void) { return ac_idle < 10; }
  * when a mission starts (205 8009BA44, the player's at 8004185F), and the mission code reads
  * that copy: level 1 from 1 operation, 2 from 4 (206 8007F4B8), 3 from 6 (206 8007F1A8).
  * The Debug tab sets the count to the level's, as if operated on that often. */
-#define HPLUS_COUNT 0x8003A360u
-#define HPLUS_PLAYER 0x8004185Fu
+#define HPLUS_COUNT (GI->hplus_count)
+#define HPLUS_PLAYER (GI->hplus_player)
 static const uint8_t hplus_counts[4] = {0, 1, 4, 6};
 int hplus_level(void) {
+    if (!HPLUS_COUNT) return 0;
     int n = mem_r8(HPLUS_COUNT);
     return n >= 6 ? 3 : n >= 4 ? 2 : n >= 1;
 }
 void hplus_set_level(int level) {
-    if (level < 0 || level > 3 || level == hplus_level()) return;
+    if (!HPLUS_COUNT || level < 0 || level > 3 || level == hplus_level()) return;
     mem_w8(HPLUS_COUNT, hplus_counts[level]);
     if (aim_in_mission()) mem_w8(HPLUS_PLAYER, hplus_counts[level]);
 }
@@ -134,8 +135,9 @@ static uint32_t wpn_addr;
 static uint8_t wpn_chosen;
 
 static void weapon_begin(uint32_t global) {
-    uint32_t a = 0x80041620u;
-    if (global == 0x8019E014u) { a = mem_r32(0x8003A358u); if (!in_ram(a, 0x1A)) return; a += 0x18; }
+    uint32_t a = GI->weapon_206;
+    if (GI->weapon_207 && global == GI->weapon_207) { a = mem_r32(GI->weapon_207_ptr); if (!in_ram(a, 0x1A)) return; a += 0x18; }
+    if (!a) return;
     wpn_addr = a;
     wpn_chosen = (uint8_t)mem_r8(a + 1);
     mem_w8(a + 1, mem_r8(a));
@@ -256,10 +258,10 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         break;
     }
     case HOOK_LANGMASK:   /* keep the screen off while the menu is answered */
-        if (lang_armed && c->r[31] == 0x80099C24u) c->r[4] = 0;
+        if (lang_armed && c->r[31] == GI->lang_mask_ra) c->r[4] = 0;
         break;
     case HOOK_LANGBEEP:   /* its confirm sound: volume 0 */
-        if (lang_armed && c->r[31] == 0x80099E08u) {
+        if (lang_armed && c->r[31] == GI->lang_beep_ra) {
             mem_w32(c->r[29] + 0x14, 0); mem_w32(c->r[29] + 0x18, 0);
             lang_armed = 0;
         }
@@ -267,10 +269,11 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
     case HOOK_MUSIC: {
         /* PAL fix for the music restart deadline (see config/hooks.txt) */
         static uint32_t seen;
-        uint32_t deadline = mem_r32(0x80042234u), now = mem_r32(0x8004A60Cu);
+        if (!GI->music_deadline) break;
+        uint32_t deadline = mem_r32(GI->music_deadline), now = mem_r32(GI->music_now);
         if (deadline != seen) {
             int32_t left = (int32_t)(deadline - now);
-            if (left > 0) { deadline = now + (uint32_t)(left * 5 / 6); mem_w32(0x80042234u, deadline); }
+            if (left > 0) { deadline = now + (uint32_t)(left * 5 / 6); mem_w32(GI->music_deadline, deadline); }
             seen = deadline;
         }
         break;
@@ -313,7 +316,7 @@ static void packets_move(void) {
 
 void rc_hook_exit(Cpu *c, int id) {
     if (id == HOOK_PACKETS) packets_move();
-    if (id == HOOK_LANGPAD && lang_armed && c->r[31] == 0x80099D1Cu) {
+    if (id == HOOK_LANGPAD && lang_armed && c->r[31] == GI->lang_pad_ra) {
         c->r[19] = (uint32_t)g_language;   /* the line chosen */
         c->r[2] = 0x40;                    /* cross */
     }

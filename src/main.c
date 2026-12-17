@@ -41,7 +41,8 @@
 #include <unistd.h>
 #endif
 
-#define GAME_EXE "SCES_008.42"            /* the program on the European disc */
+#include "game.h"
+#define GAME_EXE (GI->exe)                /* the program on the disc (game.h) */
 static unsigned char probe[0x200000];
 
 int cdrom_open(const char *cue_path);
@@ -185,10 +186,12 @@ int main(int argc, char **argv) {
         if (!has_terminal() && freopen("acrecomp.log", "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
 #endif
         if (got != 1) {
-            host_error(got ? "The disc image in the \"game\" folder could not be read, or it is not the European "
-                             "version of Armored Core (SCES-00842)."
-                           : "No disc image found. Put the .cue and .bin files of your European Armored Core disc "
-                             "in a folder named \"game\" next to this program.");
+            char msg[400];
+            if (got) snprintf(msg, sizeof msg, "The disc image in the \"game\" folder could not be read, or it is not "
+                              "the %s release of %s (%s).", GI->region, GI->title, GI->volume);
+            else snprintf(msg, sizeof msg, "No disc image found. Put the .cue and .bin files of your %s %s disc "
+                          "(%s) in a folder named \"game\" next to this program.", GI->region, GI->title, GI->volume);
+            host_error(msg);
             SDL_Quit();
             return 1;
         }

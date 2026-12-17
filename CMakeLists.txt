@@ -23,12 +23,13 @@ if(ACRECOMP_WATCH)
   add_compile_definitions(RC_WATCH)
 endif()
 
-# Recompiled game code. Generated from the user's disc by tools/recomp/recomp.py
-# into src/recomp/generated (git-ignored); see README.
-set(RECOMP_DIR ${CMAKE_SOURCE_DIR}/src/recomp/generated)
+# Recompiled game code of one disc (config/<disc>/). Generated from the user's disc by
+# tools/recompile.py into src/recomp/generated/<disc> (git-ignored); see README.
+set(ACRECOMP_DISC "ac1-eu" CACHE STRING "The disc to build for: a folder in config/")
+set(RECOMP_DIR ${CMAKE_SOURCE_DIR}/src/recomp/generated/${ACRECOMP_DISC})
 file(GLOB RECOMP_SOURCES CONFIGURE_DEPENDS ${RECOMP_DIR}/*.c)
 if(NOT RECOMP_SOURCES)
-  message(FATAL_ERROR "No recompiled sources in ${RECOMP_DIR}. Run tools/recomp/recomp.py first (see README).")
+  message(FATAL_ERROR "No recompiled sources in ${RECOMP_DIR}. Run tools/recompile.py ${ACRECOMP_DISC} first (see README).")
 endif()
 
 add_library(recomp_game STATIC ${RECOMP_SOURCES})

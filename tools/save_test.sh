@@ -29,7 +29,7 @@ P="$P $(p $((6720 + g)) cross) $(p $((6800 + g)) right) $(p $((6860 + g)) right)
 P="$P $(p $((7000 + g)) cross) $(p $((7200 + g)) cross)"
 for f in 7300 7400 7500 7600; do P="$P $(p $((f + g)) cross)"; done
 rm -rf "$out"; mkdir -p "$out/saves"
-AC_AUTOAIM=1 "$exe" --boot build/disc/SCES_008.42 --cue "game/Armored Core (Europe).cue" --headless \
+AC_AUTOAIM=1 "$exe" --boot build/ac1-eu/disc/SCES_008.42 --cue "game/Armored Core (Europe).cue" --headless \
     --frames $((7900 + g - s)) --saves "$out/saves" --mute --stall 0 $P --shots 100 --dump "$out/f.bmp" "$@" 2>&1 | tail -1
 echo "$out/saves/card1.mcd"
 grep -a -q 'BESCES-00842' "$out/saves/card1.mcd" || { echo "no save on the card"; exit 1; }

@@ -561,3 +561,22 @@ splat calls functions (harmless, never called).
   the software renderer it stays 16:9 as missions are, with wider text.
 - Smooth motion replayed a picture from before the map for a few frames when it closed: a
   picture that isn't recorded now drops the older recordings.
+
+## One folder per disc
+
+- Groundwork for the US release, Project Phantasma and Master of Arena. Everything that
+  depends on the disc is in `config/<disc>/` (`ac1-eu` so far): splat configs, entries,
+  symbols, `hooks.txt` and `game.txt`. What is made from the disc goes to `build/<disc>/`
+  (`disc`, `fdat`, `split`) and `src/recomp/generated/<disc>/`; CMake builds the one named by
+  `ACRECOMP_DISC` (default `ac1-eu`). The older paths below (`config/main.yaml`,
+  `build/disc/...`) now sit in those folders.
+- `game.txt`: the disc's title, region, volume ID, program and PAL flag, and every game
+  address the runtime used to have written in: overlay slots, Human Plus, the weapon panel,
+  the language menu's return addresses, the PAL music fix, the sound library's voice table.
+  `tools/recompile.py` turns it into `game_info.c`; the runtime reads it as `GI->...`
+  (`src/runtime/game.h`). An address left out is 0: the feature is skipped for that disc.
+- Hardware addresses (1F80xxxx) and the GPU/texture checks for widescreen are not in it:
+  they are the same machine, and whether the US disc's screens match is for step 3.
+- The setup scripts find the disc by its volume ID in `config/*/game.txt`.
+- Checked identical to before: the 1x reference pictures, the save test's card, 157 mission
+  and area map pictures (16:9, smooth motion, Human Plus 2) and the whole RAM in a mission.
