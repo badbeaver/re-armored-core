@@ -182,8 +182,12 @@ for 10 s, watchdog), with a report of the BIOS and indirect calls the game keeps
 Memory cards are 128 KB raw `.mcd` images (`saves/card1.mcd` and `card2.mcd`, slots 1
 and 2 in the game, 15 saves each; a missing one is created blank). They work in other emulators too.
 European and US saves hold the same data, but each release lists only its own (the file
-names on the card differ). `tools/convert_saves.py us IN.mcd OUT.mcd` renames the European
-saves in a card image for the US release, `eu` the other way; the input is left as it is.
+names on the card differ). To take your European saves to the US release, double-click
+**`Convert saves to US.cmd`** in the main folder (Linux: `sh convert-saves-to-us.sh`). It
+writes US copies of `saves/card1.mcd` and `card2.mcd` to `saves-us/` and leaves your cards
+as they are; a card already in `saves-us/` is never overwritten. Start the US game with
+`--saves saves-us` to use them. For other cards or the other way round:
+`tools/convert_saves.py us|eu IN.mcd OUT.mcd` (needs Python 3).
 
 ## Settings
 Press **F1** (or Start + Select together on a gamepad) for the settings overlay: graphics,
