@@ -484,7 +484,7 @@ static int n_verts, cap_verts;
 
 /* ---- menus in widescreen ---------------------------------------------------------------- */
 
-/* The menus are 320 x 256 pictures, one above the other in VRAM. A wide one is drawn with
+/* The menus are 320 x 256 (NTSC: 240) pictures, one above the other in VRAM. A wide one is drawn with
  * everything narrowed to 3/4 around its middle and shown 16:9, as missions are: things keep
  * their size, and 53 more columns appear on each side. The game fills a buffer first and then
  * draws the background's tiles, so from the first tile on the whole picture is wide, until
@@ -492,20 +492,21 @@ static int n_verts, cap_verts;
 #define MENU_W 320
 #define MENU_SIDE 64            /* what spans the picture goes on this far past its edges */
 int g_wide_menus;
-static int wide[2];             /* per buffer (y 0 and 256) */
+static int wide[2];             /* per buffer (y 0 and 256; NTSC 0 and 240) */
+#define BUF2_Y (GI->pal ? 256 : 240)
 
-static int wide_area(void) { return wide[g_draw_area[1] >= 256] && g_draw_area[2] < MENU_W; }
+static int wide_area(void) { return wide[g_draw_area[1] >= BUF2_Y] && g_draw_area[2] < MENU_W; }
 static float narrow(float x) { float c = (float)(MENU_W / 2 * S); return floorf(c + (x - c) * 0.75f + 0.5f); }
 
 int glr_wide_begin(void) {
-    if (S && g_wide_menus && g_draw_area[0] == 0 && g_draw_area[2] == MENU_W - 1) wide[g_draw_area[1] >= 256] = 1;
+    if (S && g_wide_menus && g_draw_area[0] == 0 && g_draw_area[2] == MENU_W - 1) wide[g_draw_area[1] >= BUF2_Y] = 1;
     return wide_area();
 }
 
 static void wide_end(int x, int y, int w, int h) {   /* the buffers are overwritten there */
     if (x >= MENU_W || w < MENU_W / 2 || h < 100) return;
-    if (y < 256) wide[0] = 0;
-    if (y + h > 256) wide[1] = 0;
+    if (y < BUF2_Y) wide[0] = 0;
+    if (y + h > BUF2_Y) wide[1] = 0;
 }
 
 /* Scissor for a state, with the target's origin at ox, oy. */
@@ -1406,7 +1407,7 @@ static void show(GLuint tex, float u0, float v0, float u1, float v1, float x0, f
 void glr_frame_vram(int x, int y, int w, int h, int ox, int oy, int pw, int ph) {
     glr_flush();
     frame.gl = 1; frame.x = x; frame.y = y; frame.w = w; frame.h = h; frame.ox = ox; frame.oy = oy; frame.pw = pw; frame.ph = ph;
-    frame.wide = h > 0 && x < 16 && x + w > MENU_W - 16 && x + w <= MENU_W && (y < 256 ? wide[0] : wide[1]);
+    frame.wide = h > 0 && x < 16 && x + w > MENU_W - 16 && x + w <= MENU_W && (y < BUF2_Y ? wide[0] : wide[1]);
 }
 
 int glr_frame_wide(void) { return frame.gl && frame.wide; }
