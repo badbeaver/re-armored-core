@@ -626,10 +626,14 @@ static void polygon(void) {
     triangle(v[0], v[1], v[2], &p);
     if (quad) triangle(v[1], v[2], v[3], &p);
     in_tri = 0;
-    /* borders: terrain and walls, solid or see-through (averaging, like water) */
+    /* borders: terrain and walls, solid or see-through (averaging, like water). Not on
+     * machines (their corners are marked by the nocull hooks) or outside missions (the
+     * garage and shop previews): their faces sit on tight texture atlases, and a border
+     * painted over the next face showed the texels beside it as dark lines. */
     static int seam = -1;   /* AC_SEAM=0: none, to compare */
     if (seam < 0) { const char *e = getenv("AC_SEAM"); seam = e ? atoi(e) : 1; }
-    int border = (hv || use_gl) && seam && g_subpixel && big && fits && !tint && !hud_anchor(&anchor);
+    int border = (hv || use_gl) && seam && g_subpixel && big && fits && !tint && !hud_anchor(&anchor) &&
+                 !machine && aim_in_mission();
     for (int k = 0; k < n; k++) border = border && exact[k];
     /* Glowing (adding) layers only on scenery: not explosions and shots, which overlap. */
     int scenery = 0;

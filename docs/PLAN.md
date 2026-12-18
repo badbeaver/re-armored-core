@@ -294,6 +294,9 @@ splat calls functions (harmless, never called).
   outlines grow by that much. Slivers per picture at 4x: arena 135 -> 12, bridge and sea
   1160 -> 635, sewers 1666 -> 1598; what is left in the last two is nearly all real
   background. `AC_SEAM=0` turns them off to compare.
+- Borders only on scenery in missions: not on machines (corners marked by the nocull hooks)
+  and not in the garage or shop. Part models sit on tight texture atlases; a border painted
+  over the next face showed the texels beside it as dark lines (LN-3001 legs, sideways).
 - Water is averaged with the black behind it, so overlapping would leave a bright line.
   A stencil buffer marks water polygons and their borders (5/8 native pixel): a border is
   drawn only where there is no water yet, and later water skips it. Not in the software
