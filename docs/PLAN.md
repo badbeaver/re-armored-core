@@ -621,3 +621,35 @@ splat calls functions (harmless, never called).
   Europe unchanged (reference pictures, save, mission pictures and RAM).
 - With both discs in game/, the one with the lowest `rank` plays (the US one: its saves
   carry over to Project Phantasma); `--disc ac1-eu` picks the other.
+
+## Project Phantasma (acpp-us, SLUS-00670)
+
+What the disc holds (compared with AC1 US):
+
+- The same layout: GG/BGM, GG/COM/FDAT.T and RTIM.T, GG/MS part archives, GG/P0-P3, GG/STR.
+  The program is SLUS_006.70 (176 KB; AC1's is 168 KB).
+- FDAT.T has 207 entries (AC1: about 210, laid out differently). Six engines at 201-206,
+  all loading at 800490D0 (AC1 US: four at 8004ADA0). 20 mission modules (entries 0, 5,
+  ... 95, each followed by its data) at 80097A38, where AC1 loads scenes at 801C4B40.
+  Entries 100-190 are small modules (2-6 KB) in groups of four, one per engine it seems;
+  their load addresses vary and need checking by running the game.
+- Code matching against AC1 US (instruction words, addresses masked): the program 68%,
+  the engines 62-75% (201 vs 201: 62%; 202-204: 73-75%; 205 is closest to AC1's 202,
+  206 to its 203/204). The same engine reworked: far more than a reskin, far less than
+  AC1 Europe vs USA (97-99%). Addresses can be carried over where the code matches; the
+  rest is found by hand.
+
+Steps:
+
+1. Configuration: config/acpp-us with game.txt (no addresses yet: every feature that
+   needs one is skipped), the program's and engines' splat configs, the mission modules,
+   and the small modules once their load addresses are logged from a run.
+2. Boot to the title screen and menus with nothing game-specific turned on; find what
+   the recompiler or runtime still assume about AC1 (module tables, the overlay loader).
+3. Carry over hooks and addresses from ac1-us with match_disc/port_disc where the code
+   matches; check the rest by hand (Human Plus, weapon panel, music, voice table).
+4. The improvements per screen: 16:9 menus and missions, smooth motion, the target
+   marker, the area map.
+5. Saves: Phantasma imports AC1 US saves from the memory card, so by default it uses
+   saves-us/ too (AC1 US and Phantasma cards in one place, as on a console).
+6. Play test.
