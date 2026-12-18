@@ -5,8 +5,8 @@ Windows or Linux program. The game's machine code is translated to C ahead of ti
 built together with a new runtime for the PlayStation's hardware: not an emulator.
 
 **This repository contains no game code or assets.** You need your own disc of the
-**European release (SCES-00842)**; the tools read it while building, and the program you
-build is for your own use. Other releases (US, Japan) are not supported yet.
+**European (SCES-00842) or US (SCUS-94182) release**; the tools read it while building, and
+the program you build is for your own use. The Japanese release is not supported yet.
 
 Not affiliated with or endorsed by FromSoftware or Sony Interactive Entertainment.
 *Armored Core* is a trademark of FromSoftware, Inc.
@@ -53,7 +53,9 @@ AC up close:
 
 ## Setup
 
-You need your disc image (`.cue` + `.bin`, any file names) of the European release in `game/`.
+You need your disc image (`.cue` + `.bin`, any file names) of the European or US release in
+`game/`. With both there, both are built in and the US one plays (its saves carry over to
+*Project Phantasma*); `--disc ac1-eu` picks the European one.
 One command then does everything: it extracts the game's code from your disc, recompiles it
 and builds the program. That takes about 15 minutes, and running it again is safe.
 
