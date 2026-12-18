@@ -22,3 +22,4 @@
 #define HOOK_MAP 17
 #define HOOK_MAPDRAW 18
 #define HOOK_FLARE 19
+#define HOOK_DRAWDIST 20

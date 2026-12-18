@@ -249,7 +249,9 @@ Graphics (`[graphics]` in the ini):
 - `full_detail` (default on): the original swaps objects that are far from the camera
   (enemy ACs, for one) for cut-down models with fewer parts; this keeps the detailed
   models at any distance. It also keeps pieces of scenery whose size the game has wrong
-  from vanishing while still in view at the edge of the screen.
+  from vanishing while still in view at the edge of the screen, and draws objects at any
+  distance: missions have a draw distance past which trees, crates, buildings and radar
+  dishes were left out.
 - `subpixel` (default on, above 1x): the exact position of each vertex the GTE computes is
   carried along with it through the game's code to the renderer. Polygons and the game's
   back-face test use it, so geometry wobbles less, tiny distant triangles aren't culled by

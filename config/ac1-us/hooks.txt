@@ -64,6 +64,10 @@ tilebox ov206 8005C710 801A5F34 exit
 tilebox ov207 8005C100 8019D96C exit
 tilebox ov208 8005B8B4 801ADCDC exit
 
+drawdist ov206 80061F44
+drawdist ov207 8006137C
+drawdist ov208 80060B08
+
 # music: the per-frame check of the mission music player. It restarts the track
 #      when the clock (vblank count, main 8004A60C) passes a deadline (80042234)
 #      set to now + length * 6 when the track starts, the length being in tenths

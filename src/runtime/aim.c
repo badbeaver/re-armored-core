@@ -234,6 +234,9 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         gte_far_object(mem_r32(c->r[29] + addr) != 0);
         if (g_full_detail) mem_w32(c->r[29] + addr, 0);
         break;
+    case HOOK_DRAWDIST:   /* a0: the mission's draw distance for objects (see hooks.txt) */
+        if (g_full_detail) c->r[4] = 0x7FFFFFFF;
+        break;
     case HOOK_TILEBOX:
         box_rec = 0;
         if (g_full_detail && c->r[5] == c->r[4] + 8) box_fix(c->r[4] - 0x18, addr);

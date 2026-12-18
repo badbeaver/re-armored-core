@@ -261,6 +261,12 @@ splat calls functions (harmless, never called).
   projections per caller, disabling candidate functions one at a time, and logging
   the drawer's arguments against the player-enemy distance (switch at about 5000).
 - `lod` hooks zero the base when full_detail is on.
+- Draw distance: ov206 800619DC draws the mission's objects (trees, crates, buildings, radar
+  dishes) and asks 80062604 first whether each is near enough: its depth in view against
+  (+0x34 & 0xFFF) << 4 of the root scenery record (flag 0x4000 at +0x30; else 0xFFFF). The
+  `drawdist` hook lifts the limit with full_detail. Remove Gun Emplacement Parts (US): trees
+  on both islands from the drop-in, as far as the original shows them only close up; the
+  game still makes 36-37 pictures per 100 vblanks with ~40% more vertices.
 - Scenery boxes: a piece of scenery is drawn only if its box (in its record: y from +0x1A to
   +0x22) is on screen. Some boxes are too small in the game's data: the arena's trench
   pieces are 312 deep, their boxes 62; three sewer models are 250 too low at the top, one

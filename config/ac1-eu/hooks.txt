@@ -63,6 +63,15 @@ tilebox ov206 8005CDD0 801A65FC exit
 tilebox ov207 8005C7B8 8019E024 exit
 tilebox ov208 8005BF6C 801AE394 exit
 
+# drawdist: is an object (crates, buildings, radar dishes, trees on the platforms) near
+#      enough to draw? a0: the limit, a1: its position; it is moved to the camera's view
+#      and dropped when its depth (+a2) is past a0. ov206 800619DC passes the mission's
+#      draw distance: (+0x34 & 0xFFF) << 4 of the root scenery record (D_801ADD30) when
+#      its +0x30 has 0x4000, else 0xFFFF. With full_detail on, aim.c lifts the limit.
+drawdist ov206 80062604
+drawdist ov207 80061A34
+drawdist ov208 800611C0
+
 # music: the per-frame check of the mission music player. It restarts the track
 #      when the clock (vblank count, main 8004A60C) passes a deadline (80042234)
 #      set to now + length * 6 when the track starts, the length being in tenths

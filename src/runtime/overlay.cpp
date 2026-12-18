@@ -362,7 +362,7 @@ static void tab_graphics(void) {
     checkbox("Widescreen (16:9 hack)", "graphics", "widescreen", false,
              "Missions show more of the scene at the sides. Above 1x the\nHUD keeps its proportions (at 1x it is stretched). The garage\nand menus get a wider background (GPU renderer, above 1x).");
     checkbox("Detailed models at any distance", "graphics", "full_detail", true,
-             "The original swaps distant objects (such as enemy ACs)\nfor cut-down models; this keeps the detailed ones.");
+             "The original swaps distant objects (such as enemy ACs)\nfor cut-down models and leaves out objects past each\nmission's draw distance (trees, crates, buildings);\nthis keeps them all, detailed.");
     checkbox("Sub-pixel precision", "graphics", "subpixel", true,
              "Above 1x, polygons use the exact positions the game\ncomputed instead of whole pixels: less wobble, and\nfar-away models no longer lose tiny triangles.");
     checkbox("Perspective-correct textures", "graphics", "perspective", true,
