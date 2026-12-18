@@ -1,0 +1,39 @@
+# splat config for fdat/0203.code (acpp-us): pointer tables, code (from the first
+# function, which may load a global before its stack set-up), then data.
+name: FDAT_0203
+sha1: 05bc6ccfb0ca4c0c30ec7e8c18baf7a3ed5d1a9a
+options:
+  basename: engine203
+  base_path: ../../build/acpp-us/split/engine203
+  target_path: ../../fdat/0203.code
+  elf_path: build/engine203.elf
+  ld_script_path: engine203.ld
+  asm_path: asm
+  build_path: build
+  platform: psx
+  compiler: PSYQ
+  gp_value: 0x8003BC7C
+  find_file_boundaries: True
+  o_as_suffix: True
+  use_legacy_include_asm: False
+  section_order: [".rodata", ".text", ".data", ".bss"]
+  symbol_addrs_path: [../../../../config/acpp-us/symbols.main.txt, ../../../../config/acpp-us/symbols.ov203.txt]
+  undefined_funcs_auto_path: undefined_funcs_auto.txt
+  undefined_syms_auto_path: undefined_syms_auto.txt
+  subalign: 2
+  ld_align_section_vram_end: False
+  ld_align_segment_vram_end: False
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+segments:
+  - name: engine203
+    type: code
+    start: 0x0
+    vram: 0x800490D0
+    subsegments:
+      - [0x0, rodata]      # pointer tables before the first function
+      - [0x10A8, asm]
+      - [0x3F644, data]
+  - [0x43000]

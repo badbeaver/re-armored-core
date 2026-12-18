@@ -1,0 +1,44 @@
+# splat config for disc/SLUS_006.70 (acpp-us). Code from the first jr ra after the
+# pointer table to the last; bss up to where the engines load (cleared by the start code).
+name: SLUS_006.70
+sha1: da86650bea31f93d22cab9e390e5260bbf0944cd
+options:
+  basename: main
+  base_path: ../../build/acpp-us/split/main
+  target_path: ../../disc/SLUS_006.70
+  elf_path: build/main.elf
+  ld_script_path: main.ld
+  asm_path: asm
+  build_path: build
+  platform: psx
+  compiler: PSYQ
+  gp_value: 0x8003BC7C
+  find_file_boundaries: True
+  o_as_suffix: True
+  use_legacy_include_asm: False
+  section_order: [".rodata", ".text", ".data", ".bss"]
+  symbol_addrs_path: [../../../../config/acpp-us/symbols.main.txt]
+  undefined_funcs_auto_path: undefined_funcs_auto.txt
+  undefined_syms_auto_path: undefined_syms_auto.txt
+  subalign: 2
+  ld_align_section_vram_end: False
+  ld_align_segment_vram_end: False
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+segments:
+  - name: header
+    type: header
+    start: 0x0
+  - name: main
+    type: code
+    start: 0x800
+    vram: 0x80011000
+    bss_size: 0xD0D0
+    subsegments:
+      - [0x800, rodata]
+      - [0x168C, asm]
+      - [0x23610, data]
+      - { start: 0x2B800, type: bss, vram: 0x8003C000 }
+  - [0x2B800]

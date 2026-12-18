@@ -661,6 +661,17 @@ Steps:
 1. Configuration: config/acpp-us with game.txt (no addresses yet: every feature that
    needs one is skipped), the program's and engines' splat configs, the mission modules,
    and the small modules once their load addresses are logged from a run.
+   Done: config/acpp-us. The program's code runs from the first `jr ra` after its pointer
+   table (168C) to 23610, bss 8003C000-800490D0; gp 8003BC7C. Engine code starts at the first
+   function, which loads a global before its stack set-up (8 bytes before the first `addiu
+   sp`; 201 starts right at it), and ends at the last `jr ra` (201: at 6ADB8, a table with
+   `jr ra`-like words follows). Mission modules: FDAT.T 0-80 every 5 and 95 (`scene_entries`
+   in game.txt; 85 and 90 are not on the disc). Everything reassembles byte for byte and
+   recompiles (main 742 functions, engines 594-1139, missions 47-116). With nothing
+   Phantasma-specific turned on it already shows the logos and plays the intro movie.
+   Still open for step 2: the engine slot (up to 800CF0D0 for 201) contains the mission
+   slot (from 80097A38), which the runtime's lookup does not allow for yet, and the small
+   modules (100-190).
 2. Boot to the title screen and menus with nothing game-specific turned on; find what
    the recompiler or runtime still assume about AC1 (module tables, the overlay loader).
 3. Carry over hooks and addresses from ac1-us with match_disc/port_disc where the code

@@ -33,7 +33,7 @@ def game_info(disc: str, path: Path) -> str:
         if not line:
             continue
         key, _, value = line.partition(" ")
-        if key == "module":          # module pairs for tools/match_disc.py
+        if key in ("module", "scene_entries"):   # for tools/match_disc.py, make_scene_configs.py
             continue
         if key not in STRINGS + NUMBERS:
             sys.exit(f"{path}:{n}: unknown key {key}")

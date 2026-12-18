@@ -1,0 +1,2 @@
+// Known symbols (name = address;). Shared by main and overlays.
+__start = 0x80011E94; // type:func

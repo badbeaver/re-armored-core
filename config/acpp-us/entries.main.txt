@@ -1,0 +1,4 @@
+# Extra entry points in the main executable (resume points inside functions).
+# The instruction after setjmp() in the interrupt set-up (AC1 USA 80029168, matched):
+# PsyQ's exception exit buffer points here, so interrupts resume here with v0 = 1.
+8002B62C
