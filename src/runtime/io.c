@@ -2,13 +2,13 @@
 #include "hw.h"
 
 static uint32_t memctl[16], ram_size, cache_ctl;
-static uint32_t sio_stat = 0x7; /* TX ready, RX not empty off */
 
 uint32_t io_read(uint32_t addr, int size) {
     uint32_t a = addr & 0x1FFFFFFF;
     uint32_t v = 0;
     if (a >= 0x1F801000 && a < 0x1F801024) v = memctl[(a - 0x1F801000) >> 2];
-    else if (a >= 0x1F801040 && a < 0x1F801060) v = (a & 0xF) == 4 ? sio_stat : (a & 0xF) == 0 ? 0xFF : 0;
+    else if (a >= 0x1F801040 && a < 0x1F801050) v = sio_read(a);
+    else if (a >= 0x1F801050 && a < 0x1F801060) v = 0;   /* SIO1 (serial port): nothing there */
     else if (a == 0x1F801060) v = ram_size;
     else if (a >= 0x1F801070 && a < 0x1F801078) v = irq_read(a & ~3u);
     else if (a >= 0x1F801080 && a < 0x1F801100) v = dma_read(a & ~3u);
@@ -51,7 +51,8 @@ void io_write(uint32_t addr, uint32_t v, int size) {
     uint32_t a = addr & 0x1FFFFFFF;
     if (merge_partial(a, &v, size)) a &= ~3u;
     if (a >= 0x1F801000 && a < 0x1F801024) memctl[(a - 0x1F801000) >> 2] = v;
-    else if (a >= 0x1F801040 && a < 0x1F801060) { /* SIO: controllers not connected yet */ }
+    else if (a >= 0x1F801040 && a < 0x1F801050) sio_write(a, v);
+    else if (a >= 0x1F801050 && a < 0x1F801060) { /* SIO1 (serial port) */ }
     else if (a == 0x1F801060) ram_size = v;
     else if (a == 0x1F801070 || a == 0x1F801074) irq_write(a, v);
     else if (a >= 0x1F801080 && a < 0x1F801100) dma_write(a, v);

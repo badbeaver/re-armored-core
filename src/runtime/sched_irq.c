@@ -45,6 +45,7 @@ void recomp_event(Cpu *c) {
         case EV_TIMER0: case EV_TIMER1: case EV_TIMER2: timer_event(due - EV_TIMER0); break;
         case EV_CDROM: cdrom_event(); break;
         case EV_DMA: dma_event(); break;
+        case EV_SIO: sio_event(); break;
         }
     }
     sched_update();

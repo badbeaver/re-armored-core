@@ -25,6 +25,7 @@ Example:
 """
 from __future__ import annotations
 
+import bisect
 import os
 import re
 import sys
@@ -36,6 +37,8 @@ GLABEL_RE = re.compile(r"^\s*(?:glabel\s+(\S+)|dlabel\s+(func_\S+))")
 ENDLABEL_RE = re.compile(r"^\s*end(?:d)?label\s+(\S+)")  # enddlabel: splat kept a forced function as data
 ALABEL_RE = re.compile(r"^\s*alabel\s+(\S+)")
 JLABEL_RE = re.compile(r"^\s*jlabel\s+\.L([0-9A-F]{8})")
+
+DATA_WORD_RE = re.compile(r"/\*\s+[0-9A-F]+\s+([0-9A-F]{8})\s+([0-9A-F]{8})\s+\*/\s+\.word\b")
 
 FUNCS_PER_FILE = 150
 
@@ -64,6 +67,9 @@ class Module:
     asm_dir: str
     resident: bool
     funcs: list = field(default_factory=list)
+    pointers: list = field(default_factory=list)   # [(where, address)] for the same
+    from_data: int = 0                             # entry points added for those
+    data_words: set = field(default_factory=set)   # word-aligned RAM addresses found in its data
 
     @property
     def sym(self) -> str:
@@ -81,6 +87,12 @@ def parse_module(m: Module) -> None:
     for path in sorted(files):
         cur = None
         for line in open(path, encoding="utf-8", errors="replace"):
+            d = DATA_WORD_RE.search(line)
+            if d:
+                v = int.from_bytes(bytes.fromhex(d.group(2)), "little")
+                if v >> 21 == 0x80000000 >> 21 and not v & 3:
+                    m.data_words.add(v)
+                    m.pointers.append((int(d.group(1), 16), v))
             g = GLABEL_RE.match(line)
             if g:
                 cur = Func(g.group(1) or g.group(2), 0)
@@ -483,6 +495,8 @@ def write_module(gen: Gen, out_dir: str) -> None:
                  if w != 0 and (w >> 16) not in (0x27BD, 0xAFBF, 0x8FBF) and w != 0x03E00008]
         step2 = max(1, len(words) // 16)
         sig = words[step2 // 2::step2][:16]
+        if len(words) < 256:   # so little code can also be part of another module: add its pointer table
+            sig += sorted(mod.pointers)[:16]
         fh.write(f"\nconst RecompSig {mod.sym}_sig[] = {{\n")
         for pc, w in sig:
             fh.write(f"    {{ 0x{pc:08X}u, 0x{w:08X}u }},\n")
@@ -604,6 +618,22 @@ def main(argv: list[str]) -> None:
                         for f2 in m2.funcs:
                             if f2.addr < t < f2.end and t not in f2.alts:
                                 f2.alts.append(t)
+    # So does every address in a module's data that lies inside a function (its own or a
+    # resident one): function pointer tables also reach functions splat merged into a
+    # neighbour that ends in a call which never returns. Jump table targets stay labels.
+    for m in mods:
+        for m2 in mods:
+            if m2 is not m and not m2.resident:
+                continue
+            starts = [f.addr for f in m2.funcs]
+            for a in sorted(m.data_words):
+                i = bisect.bisect_right(starts, a) - 1
+                if i < 0:
+                    continue
+                f = m2.funcs[i]
+                if f.addr < a < f.end and a not in f.jlabels and a not in f.alts:
+                    f.alts.append(a)
+                    m2.from_data += 1
     for a in extra:
         hits = [f for m in mods for f in m.funcs if f.addr < a < f.end]
         if not hits:
@@ -619,7 +649,7 @@ def main(argv: list[str]) -> None:
         write_module(gen, out_root)
         s = gen.st
         print(f"{m.prefix}: {s.funcs} functions, {s.instrs} instructions, "
-              f"{s.dyn_calls} dynamic calls, {s.dyn_jumps} dynamic jumps, "
+              f"{m.from_data} entries from data, {s.dyn_calls} dynamic calls, {s.dyn_jumps} dynamic jumps, "
               f"{s.invalid} invalid instructions, {s.branch_in_delay} branches in delay slots")
     # Registry of every module, for the runtime's overlay slots.
     with open(os.path.join(out_root, "recomp_modules.c"), "w", encoding="utf-8", newline="\n") as fh:

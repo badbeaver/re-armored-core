@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # game.txt keys, in GameInfo's order (src/runtime/game.h): strings, then numbers
 STRINGS = ["title", "region", "volume", "exe", "saves"]
-NUMBERS = ["pal", "engine_lo", "engine_hi", "scene_lo", "scene_hi", "hplus_count", "hplus_player",
+NUMBERS = ["pal", "engine_lo", "engine_hi", "scene_lo", "scene_hi", "small_lo", "small_hi", "hplus_count", "hplus_player",
            "weapon_206", "weapon_207", "weapon_207_ptr", "lang_mask_ra", "lang_beep_ra", "lang_pad_ra",
            "music_deadline", "music_now", "voice_seq", "rank", "logo_shadow", "menu_back_circle",
            "player_obj"]
@@ -33,7 +33,7 @@ def game_info(disc: str, path: Path) -> str:
         if not line:
             continue
         key, _, value = line.partition(" ")
-        if key in ("module", "scene_entries"):   # for tools/match_disc.py, make_scene_configs.py
+        if key in ("module", "scene_entries", "small_entries", "small_bases"):   # for tools/match_disc.py, make_scene_configs.py
             continue
         if key not in STRINGS + NUMBERS:
             sys.exit(f"{path}:{n}: unknown key {key}")
@@ -63,6 +63,8 @@ def main() -> None:
         mods.append(f"ov{d.name[len('engine'):]}:{d / 'asm'}")
     for d in sorted(split.glob("scene*")):
         mods.append(f"sc{d.name[len('scene'):]}:{d / 'asm'}")
+    for d in sorted(split.glob("small*")):
+        mods.append(f"sm{d.name[len('small'):]}:{d / 'asm'}")
     info = game_info(disc, cfg / "game.txt")
     if out.exists():
         shutil.rmtree(out)

@@ -28,3 +28,11 @@ engine_lo       0x800490D0
 engine_hi       0x800CF0D0
 scene_lo        0x80097A38
 scene_hi        0x800A5238
+
+# Small modules (FDAT.T 100-197, 4-6 KB): one version per engine, loaded right after it
+# (203, 204, 206, 205 in the order below). The Arena uses them. Seven files (107, 112, 132,
+# 137, 157, 187, 192) are linked for 801C9DD8, an address no code refers to: left out.
+small_entries   100-199
+small_bases     0x800904B0 0x8008F5D0 0x8008F828 0x800956F0
+small_lo        0x8008F5D0
+small_hi        0x80096EF0

@@ -19,10 +19,12 @@ typedef struct Slot {
     uint32_t lo, hi;
     const RecompModule *current;
     int dirty;
+    const RecompModule *other;   /* a second match elsewhere in the slot (see identify) */
 } Slot;
 static Slot slots[] = {   /* where: game.h, set by runtime_init */
     {"engine", 0, 0, NULL, 1}, /* FDAT.T 205-208 */
     {"scene", 0, 0, NULL, 1},  /* FDAT.T scene modules */
+    {"small", 0, 0, NULL, 1},  /* Project Phantasma only: FDAT.T 100-197 */
 };
 #define NSLOTS (sizeof slots / sizeof slots[0])
 static const RecompModule *resident;
@@ -38,16 +40,28 @@ static int sig_matches(const RecompModule *m) {
     return 1;
 }
 
+/* In Project Phantasma the mission slot lies inside the engine slot: the menu engine fills
+ * all of it, the mission engines stop short and a mission module goes after them. So a
+ * module belongs to the last slot that holds its first function. */
+static Slot *slot_of(uint32_t addr) {
+    for (size_t i = NSLOTS; i-- > 0;)
+        if (addr >= slots[i].lo && addr < slots[i].hi) return &slots[i];
+    return NULL;
+}
+
 static void identify(Slot *s) {
     s->dirty = 0;
-    const RecompModule *found = NULL;
+    const RecompModule *found = NULL, *other = NULL;
     for (unsigned i = 0; i < *GI->module_count; i++) {
         const RecompModule *m = &GI->modules[i];
-        if (m->resident || !*m->count || m->funcs[0].addr < s->lo || m->funcs[0].addr >= s->hi) continue;
+        if (m->resident || !*m->count || slot_of(m->funcs[0].addr) != s) continue;
         if (!sig_matches(m)) continue;
-        if (found) fprintf(stderr, "[overlay] %s slot: both %s and %s match\n", s->name, found->name, m->name);
-        else found = m;
+        if (!found) found = m;
+        /* small modules load at one of several addresses: one from before can remain */
+        else if (!other && m->funcs[0].addr != found->funcs[0].addr) other = m;
+        else fprintf(stderr, "[overlay] %s slot: both %s and %s match\n", s->name, found->name, m->name);
     }
+    s->other = other;
     if (found != s->current)
         fprintf(stderr, "[overlay] %s slot now holds %s\n", s->name, found ? found->name : "unknown code");
     s->current = found;
@@ -70,12 +84,17 @@ static RecompFunc find_in(const RecompModule *m, uint32_t addr) {
 
 static RecompFunc lookup(uint32_t addr) {
     addr = (addr & 0x1FFFFFFFu) | 0x80000000u; /* KUSEG/KSEG1 -> KSEG0 */
-    for (size_t i = 0; i < NSLOTS; i++) {
+    int in_slot = 0;
+    for (size_t i = NSLOTS; i-- > 0;) {   /* the inner slot first (see slot_of) */
         Slot *s = &slots[i];
         if (addr < s->lo || addr >= s->hi) continue;
+        in_slot = 1;
         if (s->dirty) identify(s);
-        return s->current ? find_in(s->current, addr) : 0;
+        RecompFunc f = s->current ? find_in(s->current, addr) : 0;
+        if (!f && s->other) f = find_in(s->other, addr);
+        if (f) return f;
     }
+    if (in_slot) return 0;
     if (!resident)
         for (unsigned i = 0; i < *GI->module_count; i++)
             if (GI->modules[i].resident) resident = &GI->modules[i];
@@ -149,6 +168,7 @@ static void use_game(const GameInfo *game) {
     resident = NULL;
     slots[0].lo = GI->engine_lo; slots[0].hi = GI->engine_hi;
     slots[1].lo = GI->scene_lo; slots[1].hi = GI->scene_hi;
+    slots[2].lo = GI->small_lo; slots[2].hi = GI->small_hi;
     for (size_t i = 0; i < NSLOTS; i++) { slots[i].current = NULL; slots[i].dirty = 1; }
 }
 

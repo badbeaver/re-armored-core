@@ -674,6 +674,23 @@ Steps:
    modules (100-190).
 2. Boot to the title screen and menus with nothing game-specific turned on; find what
    the recompiler or runtime still assume about AC1 (module tables, the overlay loader).
+   Done: the title, menus, shop, garage, saving and loading, the first mission (to its
+   report and back) and an Arena match run. What had to change:
+   - The controller: Phantasma never calls InitPad/StartPad, its library drives the port
+     itself. src/runtime/sio.c emulates the port with a digital pad on it.
+   - The memory cards: its library looks "bu" up in the BIOS device table (0x150) before
+     firstfile and reports no files without it; bios.c now has that table.
+   - Functions only a pointer table names, merged by splat into a neighbour that ends in a
+     call which never returns (80055EB8): recomp.py makes every address in a module's data
+     that lies inside a function an entry point. Two in Phantasma, none in AC1.
+   - The mission slot inside the engine slot: the runtime looks in the inner slot first.
+   - The small modules (FDAT.T 100-197): one version per engine, linked for the end of it
+     (800904B0 for 203, 8008F5D0 for 204, 8008F828 for 206, 800956F0 for 205), in a slot of
+     their own. The Arena loads them (first match: 205 with 102). Seven files are linked
+     for 801C9DD8, which no code refers to, and are left out. Modules with little code get
+     their pointer table in the fingerprint, as one was a part of another.
+   Not tried yet: the other missions and Arena opponents, engines 203, 204 and 206, VS
+   mode, importing an AC1 save, sound.
 3. Carry over hooks and addresses from ac1-us with match_disc/port_disc where the code
    matches; check the rest by hand (Human Plus, weapon panel, music, voice table).
 4. The improvements per screen: 16:9 menus and missions, smooth motion, the target

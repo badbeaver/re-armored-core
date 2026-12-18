@@ -56,7 +56,7 @@ file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/games.c CONTENT "${GAMES_C}")
 target_sources(recomp_game PRIVATE ${CMAKE_BINARY_DIR}/games.c)
 
 add_library(runtime STATIC
-  src/runtime/runtime.c src/runtime/sched_irq.c src/runtime/bios.c src/runtime/io.c
+  src/runtime/runtime.c src/runtime/sched_irq.c src/runtime/bios.c src/runtime/io.c src/runtime/sio.c
   src/runtime/dma.c src/runtime/gpu.c src/runtime/cdrom.c src/runtime/gte.c
     src/runtime/mdec.c src/runtime/memcard.c src/runtime/spu.c src/runtime/diag.c src/runtime/input.c src/runtime/aim.c src/runtime/host.c src/runtime/glr.c
     src/runtime/wshud.c

@@ -178,12 +178,21 @@ void bios_take_irq(Cpu *c) {
 #define KTAB_A0 0x0200u
 #define KTAB_B0 0x0874u
 #define KTAB_C0 0x0674u
+#define KDEV 0x7000u         /* the device table, then its name */
 #define KFAKE_BASE 0x4000u   /* fake function bodies: KFAKE_BASE + table*0x1000 + n*8 */
 
 static void build_kernel_tables(void) {
     for (uint32_t n = 0; n < 0xC0; n++) mem_w32(KTAB_A0 + 4 * n, KFAKE_BASE + 0x0000 + n * 8);
     for (uint32_t n = 0; n < 0x60; n++) mem_w32(KTAB_B0 + 4 * n, KFAKE_BASE + 0x1000 + n * 8);
     for (uint32_t n = 0; n < 0x20; n++) mem_w32(KTAB_C0 + 4 * n, KFAKE_BASE + 0x2000 + n * 8);
+    /* The device table (address at 0x150, size at 0x154; 0x50 bytes a device: name at 0,
+     * firstfile at 0x34), with the memory cards. Project Phantasma's library looks its
+     * "bu" up before firstfile, to hook it, and reports no files without it. */
+    mem_w32(0x150, KDEV); mem_w32(0x154, 0x50);
+    for (uint32_t i = 0; i < 0x50; i += 4) mem_w32(KDEV + i, 0);
+    mem_w32(KDEV, KDEV + 0x50);
+    mem_w8(KDEV + 0x50, 'b'); mem_w8(KDEV + 0x51, 'u'); mem_w8(KDEV + 0x52, 0);
+    mem_w32(KDEV + 0x34, KFAKE_BASE + 0x1000 + 0x42 * 8);
 }
 
 int bios_fake_call(Cpu *c, uint32_t addr) {

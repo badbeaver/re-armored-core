@@ -18,7 +18,7 @@ extern Cpu *g_cpu;
 uint64_t sys_now(void);                 /* current time in system clock cycles */
 
 /* Scheduler: one pending time per event source. */
-enum { EV_VBLANK, EV_TIMER0, EV_TIMER1, EV_TIMER2, EV_CDROM, EV_DMA, EV_COUNT };
+enum { EV_VBLANK, EV_TIMER0, EV_TIMER1, EV_TIMER2, EV_CDROM, EV_DMA, EV_SIO, EV_COUNT };
 void sched_set(int ev, uint64_t when_sys);   /* absolute time, system clock */
 void sched_clear(int ev);
 void sched_update(void);                     /* recompute g_cpu->next_event */
@@ -29,6 +29,11 @@ enum {
     IRQ_TIMER0 = 4, IRQ_TIMER1 = 5, IRQ_TIMER2 = 6, IRQ_PAD = 7, IRQ_SPU = 9,
 };
 void irq_raise(int bit);
+
+/* Controller port (sio.c). */
+uint32_t sio_read(uint32_t addr);
+void sio_write(uint32_t addr, uint32_t v);
+void sio_event(void);
 uint32_t irq_read(uint32_t addr);
 void irq_write(uint32_t addr, uint32_t v);
 int irq_pending(void);
