@@ -8,6 +8,7 @@ exe             SCUS_941.82
 saves           saves-us  # memory cards: saves-us/ (tools/convert_saves.py makes US cards of European ones)
 pal             0
 rank            0   # several discs in game/: the lowest plays (US first: its saves carry over to Project Phantasma)
+menu_back_circle 1  # menus: circle goes back, triangle shows more (keyboard and mouse keys are swapped to match)
 
 # Code modules (named like the European ones they match; the US engines are FDAT.T
 # entries 201-204, where the European disc has 205-208)

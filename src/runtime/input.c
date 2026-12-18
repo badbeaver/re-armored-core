@@ -19,6 +19,7 @@
  * updated) the keyboard uses [menu_keys] instead of [keyboard], and the mouse
  * buttons work without capturing (menu_left, menu_right, menu_middle; the wheel
  * presses up/down). A key can press several buttons: "Return = cross+start". */
+#include "game.h"
 #include "hw.h"
 #include "glr.h"
 
@@ -458,6 +459,9 @@ static int is_aim_btn(int b) { return b == B_LEFT || b == B_RIGHT || b == B_L2 |
 uint16_t input_buttons(void) {
     uint32_t down = 0;
     int menu = input_menu_mode();
+    /* keyboard and mouse first: their menu keys mean back and more info (European
+     * layout: triangle, circle), swapped on discs where circle goes back. Gamepads
+     * stay as on the console. */
     for (int i = 0; i < 5; i++) {
         int b = menu ? menu_mouse_btn[i] : mouse_btn[i];
         if ((mouse_held & SDL_BUTTON_MASK(i + 1)) && b >= 0) down |= 1u << b;
@@ -472,6 +476,10 @@ uint16_t input_buttons(void) {
     const bool *k = SDL_GetKeyboardState(NULL);
     if (menu) { for (int i = 0; i < nmkeys; i++) if (k[mkeys[i].key]) down |= mkeys[i].btns; }
     else for (int i = 0; i < nkeys; i++) if (k[keys[i].key]) down |= keys[i].btns;
+    if (menu && GI->menu_back_circle) {
+        uint32_t t = (down >> B_TRIANGLE) & 1, c = (down >> B_CIRCLE) & 1;
+        down = (down & ~((1u << B_TRIANGLE) | (1u << B_CIRCLE))) | (c << B_TRIANGLE) | (t << B_CIRCLE);
+    }
     for (int p = 0; p < MAXPADS; p++) {
         if (!pads[p]) continue;
         for (int i = 0; i < npbtn; i++) if (SDL_GetGamepadButton(pads[p], pbtn[i].b)) down |= 1u << pbtn[i].btn;

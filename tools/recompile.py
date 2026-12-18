@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STRINGS = ["title", "region", "volume", "exe", "saves"]
 NUMBERS = ["pal", "engine_lo", "engine_hi", "scene_lo", "scene_hi", "hplus_count", "hplus_player",
            "weapon_206", "weapon_207", "weapon_207_ptr", "lang_mask_ra", "lang_beep_ra", "lang_pad_ra",
-           "music_deadline", "music_now", "voice_seq", "rank", "logo_shadow"]
+           "music_deadline", "music_now", "voice_seq", "rank", "logo_shadow", "menu_back_circle"]
 
 
 def namespace(disc: str) -> str:

@@ -19,7 +19,8 @@ typedef struct GameInfo {
     uint32_t music_deadline, music_now;
     uint32_t voice_seq;
     uint32_t rank;
-    uint32_t logo_shadow;   /* the garage's Raven's Nest logo has an offset copy (option hide_logo_shadow) */    /* several discs in game/: the lowest rank plays (unless --disc) */
+    uint32_t logo_shadow;
+    uint32_t menu_back_circle;   /* menus: circle goes back, triangle shows more (the US disc; Europe: the other way) */   /* the garage's Raven's Nest logo has an offset copy (option hide_logo_shadow) */    /* several discs in game/: the lowest rank plays (unless --disc) */
     const struct RecompModule *modules;   /* the disc's recompiled code (recomp_modules.c) */
     const unsigned *module_count;
 } GameInfo;
