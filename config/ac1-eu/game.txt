@@ -32,6 +32,11 @@ lang_mask_ra    0x80099C24
 lang_beep_ra    0x80099E08
 lang_pad_ra     0x80099D1C
 
+# The player's machine record, the first of the mission's machines (0x170 bytes each). Allies
+# and escorted machines (the Guard Freight Train cars) are on the player's side too (flag 1
+# at +0x36): only this one takes the player's aim and the debug settings.
+player_obj      0x801A2D80
+
 # Mission music restart deadline and the frame counter it is set against (PAL fix)
 music_deadline  0x80042234
 music_now       0x8004A60C

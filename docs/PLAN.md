@@ -261,6 +261,12 @@ splat calls functions (harmless, never called).
   projections per caller, disabling candidate functions one at a time, and logging
   the drawer's arguments against the player-enemy distance (switch at about 5000).
 - `lod` hooks zero the base when full_detail is on.
+- The player is `player_obj` (game.txt), the first machine record (0x170 bytes each; US
+  801A26B8, Europe 801A2D80), not any record with side flag 1: in Guard Freight Train the cars
+  (sc016, spawned into the slots of destroyed planes) are on the player's side and run the
+  same update, so the player hook turned them with the mouse and they left the track. Checked
+  against the original in an emulator (planes moved in front of the player, armour 1): the
+  cars stop at the same places, to the unit.
 - Draw distance: ov206 800619DC draws the mission's objects (trees, crates, buildings, radar
   dishes) and asks 80062604 first whether each is near enough: its depth in view against
   (+0x34 & 0xFFF) << 4 of the root scenery record (flag 0x4000 at +0x30; else 0xFFFF). The

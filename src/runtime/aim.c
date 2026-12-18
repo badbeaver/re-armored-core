@@ -152,6 +152,12 @@ static void weapon_end(void) {
  * a moment after a hit). */
 enum { PLAYER = 1, ENEMY = 2 };
 static uint32_t side(uint32_t obj) { return mem_r16(obj + 0x36) & 3; }
+/* The player's own machine. Others are on the player's side too (allies, the Guard Freight
+ * Train cars, which run the same update): the side flag alone would hand them the player's
+ * aim, so they turned with the mouse and left the track. */
+static int is_player(uint32_t obj) {
+    return side(obj) == PLAYER && (!GI->player_obj || obj == GI->player_obj);
+}
 
 /* Debug settings. A machine's record: flags at +0x36 (see side), +0x40 = FF
  * while it is in working order (else the step of its destruction), armour at +0x160. */
@@ -183,7 +189,7 @@ static void hit_begin(uint32_t obj) {
     if (n >= 8) return;
     hits[n].obj = 0;
     uint32_t armour = mem_r16(obj + 0x160);
-    if (!g_invincible || side(obj) != PLAYER || !armour) return;
+    if (!g_invincible || !is_player(obj) || !armour) return;
     hits[n].obj = obj;
     hits[n].armour = armour;
     mem_w16(obj + 0x160, 0xFFFF);   /* more than any hit takes: never 0 in between */
@@ -214,11 +220,11 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         if (autoaim && side(obj) == ENEMY) {
             ex = (int16_t)mem_r16(obj + 8); ez = (int16_t)mem_r16(obj + 12); have = 1;
         }
-        if (autoaim && have && side(obj) == PLAYER) {
+        if (autoaim && have && is_player(obj)) {
             double dx = ex - (int16_t)mem_r16(obj + 8), dz = ez - (int16_t)mem_r16(obj + 12);
             mem_w16(obj + 0x12, (uint32_t)(int)(atan2(-dx, dz) * 4096.0 / 6.283185307));
         }
-        if (side(obj) != PLAYER) break;
+        if (!is_player(obj)) break;
         idle_frames = 0;
         int d = take(&pend_yaw);
         if (d) {

@@ -31,3 +31,4 @@ weapon_207_ptr  0x80039D18
 music_deadline  0x80041BC4
 music_now       0x80049F94
 voice_seq       0x80040946
+player_obj      0x801A26B8
