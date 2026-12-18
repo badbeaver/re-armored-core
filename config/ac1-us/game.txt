@@ -10,6 +10,7 @@ pal             0
 voice_size      52  # bytes per voice in the sound library's table (voice_seq)
 rank            0   # several discs in game/: the lowest plays (US first: its saves carry over to Project Phantasma)
 menu_back_circle 1  # menus: circle goes back, triangle shows more (keyboard and mouse keys are swapped to match)
+pad_layout      0x80041238  # the player's button layout: new games switch weapons with triangle, Europe with circle
 
 # Code modules (named like the European ones they match; the US engines are FDAT.T
 # entries 201-204, where the European disc has 205-208)

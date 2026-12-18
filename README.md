@@ -301,6 +301,10 @@ Rebind everything in the F1 overlay or in `acrecomp.ini`.
 | Switch weapon (Circle) | wheel, middle button, L | B, RB |
 | Start / Select | Enter / Backspace | Start / Back |
 
+New games on the American discs swap the last two weapon buttons: Circle fires the left weapon
+and Triangle switches. The keyboard, the mouse and the gamepad's triggers and shoulders keep
+doing what the table says; only Y and B trade places, as on the console.
+
 Click in the window to capture the mouse for aiming; Esc releases it. In missions the
 mouse and the right stick aim directly and smoothly (not as button presses); set
 `sensitivity`/`invert_y` under `[mouse]` and `stick_turn_speed`/`stick_look_speed` under

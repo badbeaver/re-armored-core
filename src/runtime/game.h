@@ -22,6 +22,7 @@ typedef struct GameInfo {
     uint32_t rank;               /* several discs in game/: the lowest rank plays (unless --disc) */
     uint32_t logo_shadow;        /* the garage's Raven's Nest logo has an offset copy (option hide_logo_shadow) */
     uint32_t menu_back_circle;   /* menus: circle goes back, triangle shows more (the US disc; Europe: the other way) */
+    uint32_t pad_layout;         /* the player's button layout, if the disc's own differs from Europe's: see aim_pad_swapped() */
     const struct RecompModule *modules;   /* the disc's recompiled code (recomp_modules.c) */
     const unsigned *module_count;
 } GameInfo;

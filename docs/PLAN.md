@@ -709,8 +709,10 @@ Steps:
    the hooks of 203, 204 and 206.
    Found: a new game on the US discs (AC1 too) has circle for the left weapon and triangle
    for switching weapons; Europe has them the other way round. The default keys and mouse
-   buttons follow Europe in missions. US cards made by tools/convert_saves.py may keep the
-   European layout, so a fixed swap would be wrong for them: read the layout from the game.
+   buttons follow Europe in missions. US cards made by tools/convert_saves.py keep the
+   European layout, so a fixed swap would be wrong for them: the runtime reads the layout
+   from the player's data (`pad_layout`, eight pad masks) and, when it is the American one,
+   swaps the two for the keyboard, mouse and the gamepad's triggers and shoulders.
 4. The improvements per screen: 16:9 menus and missions, smooth motion, the target
    marker, the area map.
 5. Saves: Phantasma imports AC1 US saves from the memory card, so by default it uses

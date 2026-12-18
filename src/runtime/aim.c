@@ -344,3 +344,13 @@ void rc_hook_exit(Cpu *c, int id) {
         box_rec = 0;
     }
 }
+
+/* The button layout set in the game (kept in the save): eight pad masks, for switch weapon,
+ * boost, right weapon, left weapon, then strafe and look. The American discs start with
+ * triangle and circle the other way round than the European one, whose layout the settings
+ * file's keys are written for; a converted European save keeps its own. Any other layout is
+ * the player's own choice and is left alone. */
+int aim_pad_swapped(void) {
+    uint32_t a = GI->pad_layout;
+    return a && mem_r16(a) == 0x10 && mem_r16(a + 6) == 0x20;
+}

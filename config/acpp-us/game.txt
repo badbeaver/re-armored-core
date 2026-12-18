@@ -9,6 +9,7 @@ saves           saves-us  # shared with AC1 USA: Phantasma imports its saves, as
 pal             0
 rank            2   # with AC1 in game/ too, AC1 plays unless --disc acpp-us
 menu_back_circle 1  # menus: circle goes back, triangle shows more (as on AC1 USA)
+pad_layout      0x80042786  # the player's button layout: new games switch weapons with triangle, Europe with circle
 
 # Code modules: six engines (FDAT.T 201-206) share one slot
 module main    disc/SLUS_006.70 0x80011000

@@ -22,6 +22,8 @@ int aim_active(void) { return in_control; }
 void aim_rate(float yaw, float pitch) { got_yaw += yaw; got_pitch += pitch; }
 static int in_mission = 1;
 int aim_in_mission(void) { return in_mission; }
+static int pad_swapped;
+int aim_pad_swapped(void) { return pad_swapped; }
 /* runtime.c stand-in: a disc with the European menu buttons */
 #include "game.h"
 static const GameInfo test_game;
@@ -174,6 +176,36 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 6; i++) b = input_buttons();
     input_mouse_wheel(-1);
     check("wheel in a mission: circle", pressed(input_buttons(), B_CIRCLE), 1);
+    for (int i = 0; i < 6; i++) input_buttons();
+
+    /* the American layout: left weapon and switch weapon change places, except on the
+     * gamepad's face buttons */
+    pad_swapped = 1;
+    input_mouse_buttons(SDL_BUTTON_RMASK);
+    b = input_buttons();
+    check("US layout: mouse right -> circle (left weapon)", pressed(b, B_CIRCLE) && !pressed(b, B_TRIANGLE), 1);
+    input_mouse_buttons(0);
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);
+    SDL_UpdateJoysticks();
+    b = input_buttons();
+    check("US layout: left trigger -> circle", pressed(b, B_CIRCLE) && !pressed(b, B_TRIANGLE), 1);
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, -32768);
+    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
+    SDL_UpdateJoysticks();
+    b = input_buttons();
+    check("US layout: right shoulder -> triangle", pressed(b, B_TRIANGLE) && !pressed(b, B_CIRCLE), 1);
+    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false);
+    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_NORTH, true);
+    SDL_UpdateJoysticks();
+    check("US layout: Y stays triangle", pressed(input_buttons(), B_TRIANGLE), 1);
+    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_NORTH, false);
+    SDL_UpdateJoysticks();
+    in_mission = 0;
+    input_mouse_buttons(SDL_BUTTON_RMASK);
+    check("US layout: menus follow the disc, not the layout", pressed(input_buttons(), B_TRIANGLE), 1);
+    input_mouse_buttons(0);
+    in_mission = 1;
+    pad_swapped = 0;
     {   /* a settings file from before menu keys gets the defaults added */
         FILE *f = fopen("build/input_test_old.ini", "wb");
         if (f) { fputs("[keyboard]\nW = up\n", f); fclose(f); }

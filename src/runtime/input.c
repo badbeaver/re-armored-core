@@ -3,7 +3,8 @@
  *
  * Armored Core's own controls (pad type A): Up/Down move, Left/Right turn,
  * L1/R1 strafe, L2/R2 look up/down, Cross boost, Square right weapon,
- * Triangle left weapon, Circle switch weapon.
+ * Triangle left weapon, Circle switch weapon (new games on the American discs have the
+ * last two the other way round: aim_pad_swapped()).
  *
  * The game only reads a digital pad, so sticks become d-pad/shoulder presses
  * past the dead zone. Exceptions:
@@ -454,6 +455,8 @@ void input_mouse_wheel(int dir) { wheel_frames = 6; wheel_dir = dir; }
 
 static int is_aim_btn(int b) { return b == B_LEFT || b == B_RIGHT || b == B_L2 || b == B_R2; }
 
+static int swapped(int b) { return b == B_TRIANGLE ? B_CIRCLE : b == B_CIRCLE ? B_TRIANGLE : b; }
+
 /* Active-low PS1 button bits from keyboard, mouse and all connected gamepads
  * (all drive pad 1). Called once per video frame. */
 uint16_t input_buttons(void) {
@@ -476,13 +479,18 @@ uint16_t input_buttons(void) {
     const bool *k = SDL_GetKeyboardState(NULL);
     if (menu) { for (int i = 0; i < nmkeys; i++) if (k[mkeys[i].key]) down |= mkeys[i].btns; }
     else for (int i = 0; i < nkeys; i++) if (k[keys[i].key]) down |= keys[i].btns;
-    if (menu && GI->menu_back_circle) {
+    /* in missions they mean left weapon and switch weapon: swapped if the game's layout is.
+     * So are the gamepad's triggers and shoulders, which the console's pad has no match for. */
+    int swap = menu ? GI->menu_back_circle != 0 : aim_pad_swapped();
+    if (swap) {
         uint32_t t = (down >> B_TRIANGLE) & 1, c = (down >> B_CIRCLE) & 1;
         down = (down & ~((1u << B_TRIANGLE) | (1u << B_CIRCLE))) | (c << B_TRIANGLE) | (t << B_CIRCLE);
     }
+    swap = swap && !menu;
     for (int p = 0; p < MAXPADS; p++) {
         if (!pads[p]) continue;
-        for (int i = 0; i < npbtn; i++) if (SDL_GetGamepadButton(pads[p], pbtn[i].b)) down |= 1u << pbtn[i].btn;
+        for (int i = 0; i < npbtn; i++) if (SDL_GetGamepadButton(pads[p], pbtn[i].b))
+            down |= 1u << (swap && pbtn[i].b > SDL_GAMEPAD_BUTTON_NORTH ? swapped(pbtn[i].btn) : pbtn[i].btn);
     }
     for (int i = 0; i < npaxis; i++) {
         float best = 0;
@@ -504,10 +512,10 @@ uint16_t input_buttons(void) {
             else pitch += t * stick_look_speed;
             continue;
         }
-        if (!paxis[i].proportional || best >= 0.9f) { down |= 1u << paxis[i].btn; continue; }
+        if (!paxis[i].proportional || best >= 0.9f) { down |= 1u << (swap ? swapped(paxis[i].btn) : paxis[i].btn); continue; }
         /* pulse: on for a share of frames equal to the deflection past the dead zone */
         paxis[i].acc += (best - deadzone) / (0.9f - deadzone);
-        if (paxis[i].acc >= 1.0f) { paxis[i].acc -= 1.0f; down |= 1u << paxis[i].btn; }
+        if (paxis[i].acc >= 1.0f) { paxis[i].acc -= 1.0f; down |= 1u << (swap ? swapped(paxis[i].btn) : paxis[i].btn); }
     }
     if (yaw || pitch) aim_rate(yaw, pitch);
     /* opposite directions together confuse the game: drop both */
