@@ -13,6 +13,9 @@
 extern "C" {
 int hplus_level(void);
 void hplus_set_level(int level);
+int game_has_language_menu(void);
+int game_has_logo_copy(void);
+int game_screen_lines(void);
 extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer, g_antialias, g_skip_intros, g_interp;
 void host_reshow(void);
 void gpu_set_scale(int scale);
@@ -189,7 +192,14 @@ static bool ini_bool(const char *sec, const char *key, bool def) {
 static void checkbox(const char *label, const char *sec, const char *key, bool def, const char *help) {
     bool v = ini_bool(sec, key, def);
     if (ImGui::Checkbox(label, &v)) set_and_reload(sec, key, v ? "true" : "false");
-    if (help && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", help);
+    if (help && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", help);
+}
+
+/* A setting for something only some discs have: greyed out, with why, on the others. */
+static void only_on(bool has, const char *why_not, void (*draw)(const char *help), const char *help) {
+    ImGui::BeginDisabled(!has);
+    draw(has ? help : why_not);
+    ImGui::EndDisabled();
 }
 
 static void slider(const char *label, const char *sec, const char *key, float def, float lo, float hi, const char *fmt) {
@@ -224,7 +234,7 @@ static const int N_GFX_KEYS = (int)(sizeof GFX_KEYS / sizeof GFX_KEYS[0]);
 
 /* The values in GFX_KEYS' order, and the CRT preset used (CRT_OFF: no shader). */
 static const struct { const char *name, *help, *v[N_GFX_KEYS]; int crt; } GFX_PRESETS[] = {
-    {"Original PS1", "The picture as the PlayStation drew it: 320x256, 4:3,\nwithout any of the improvements.",
+    {"Original PS1", "The picture as the PlayStation drew it: 320 pixels wide, 4:3,\nwithout any of the improvements.",
      {"1", "off", "nearest", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false"}, CRT_OFF},
     {"Standard", "What the game starts with the first time.",
      {"3", "4x", "linear", "false", "true", "true", "true", "true", "true", "true", "false", "false", "false", "false"}, CRT_OFF},
@@ -315,8 +325,8 @@ static void tab_graphics(void) {
     gfx_presets();
     ImGui::Separator();
     int scale = gpu_scale();
-    ImGui::TextWrapped("Internal resolution: the 3D is drawn at this multiple of 320x256. Higher is sharper%s.",
-                       g_gpu_renderer ? "" : " and uses more CPU");
+    ImGui::TextWrapped("Internal resolution: the 3D is drawn at this multiple of 320x%d. Higher is sharper%s.",
+                       game_screen_lines(), g_gpu_renderer ? "" : " and uses more CPU");
     if (ImGui::SliderInt("Resolution scale", &scale, 1, 8, "%dx")) {
         char v[8];
         snprintf(v, sizeof v, "%d", scale);
@@ -324,7 +334,7 @@ static void tab_graphics(void) {
         change_scale(scale);
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("(%dx%d)", 320 * scale, 256 * scale);
+    ImGui::TextDisabled("(%dx%d)", 320 * scale, game_screen_lines() * scale);
     int renderer = g_gpu_renderer ? 0 : 1;
     const char *renderers[] = {"Graphics card (OpenGL)", "Software (CPU)"};
     if (ImGui::Combo("Renderer", &renderer, renderers, 2)) {
@@ -378,8 +388,9 @@ static void tab_graphics(void) {
         host_toggle_fullscreen();
         input_ini_set("graphics", "fullscreen", g_fullscreen ? "true" : "false");
     }
-    checkbox("Hide the Raven's Nest logo's offset copy", "options", "hide_logo_shadow", false,
-             "The original game draws an offset copy behind the logo\nshown when entering the garage.");
+    only_on(game_has_logo_copy(), "Only the European disc draws this copy;\nthis disc shows the logo once.",
+            [](const char *help) { checkbox("Hide the Raven's Nest logo's offset copy", "options", "hide_logo_shadow", false, help); },
+            "The original game draws an offset copy behind the logo\nshown when entering the garage.");
 }
 
 static void tab_crt(void) {
@@ -395,7 +406,7 @@ static void tab_crt(void) {
     slider("Glow", "graphics", "crt_glow", 0.2f, 0, 1, "%.2f");
     slider("Curved glass", "graphics", "crt_curve", 0, 0, 1, "%.2f");
     slider("Softness", "graphics", "crt_softness", g_crt_soft, 0, 1, "%.2f");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: as sharp as without the CRT shader.\n1: as soft as a TV, which only has the PS1's 256 lines.\nWith everything at 0 the picture is unchanged.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: as sharp as without the CRT shader.\n1: as soft as a TV, which only has the PS1's own lines.\nWith everything at 0 the picture is unchanged.");
     ImGui::EndDisabled();
 }
 
@@ -507,10 +518,16 @@ static void tab_general(void) {
     const char *lang_now = input_ini_get("options", "language", "ask");
     int lang = 0;
     for (int i = 1; i < 6; i++) if (!SDL_strcasecmp(lang_now, lang_keys[i])) lang = i;
-    if (ImGui::Combo("Game language", &lang, lang_names, 6)) set_and_reload("options", "language", lang_keys[lang]);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("With a language chosen, the language menu at the start is skipped.\nTakes effect at the next start.");
+    static int lang_sel;
+    lang_sel = lang;
+    only_on(game_has_language_menu(), "Only the European disc has a language menu;\nthis disc is in English.",
+            [](const char *help) {
+                if (ImGui::Combo("Game language", &lang_sel, lang_names, 6)) set_and_reload("options", "language", lang_keys[lang_sel]);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", help);
+            },
+            "With a language chosen, the language menu at the start is skipped.\nTakes effect at the next start.");
     checkbox("Skip intros", "options", "skip_intros", true,
-             "After the piracy notice and the language menu, go straight to the title screen\n(no Sony and From Software logos, no opening movie).\nTakes effect at the next start.");
+             "Go straight to the title screen (no Sony and From Software logos, no opening\nmovie; on the European disc, after the piracy notice and the language menu).\nTakes effect at the next start.");
     ImGui::Spacing();
     ImGui::TextDisabled("Settings file: %s", input_ini_path());
     ImGui::TextDisabled("Delete it to get the defaults back.");

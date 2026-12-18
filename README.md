@@ -319,12 +319,14 @@ game talks only to the Discord app on the same computer (`discord = false` under
 or the General tab, turns it off). Choose the
 game's language with `language = english` (or `french`, `german`, `italian`, `spanish`) under
 `[options]`, or on the General tab, and the language menu at the start is skipped; the default,
-`ask`, shows it. The game boots from the
+`ask`, shows it (European disc only: the US disc is in English and has no
+language menu, so the setting is greyed out there). The game boots from the
 language menu straight to the title screen, skipping the Sony and From Software logos and the
 opening movie (`skip_intros = false` under `[options]`, or the General tab, brings them back). `hide_logo_shadow = true` (under
 `[options]`) hides the offset copy the game draws behind the Raven's Nest logo when
 entering the garage; the original shows it too (checked against Beetle PSX), so it is
-off by default. Gamepads can be
+off by default. Only the European disc draws that copy, so on the US disc
+the setting is greyed out. Gamepads can be
 plugged in at any time; `invert_look` and `deadzone` are in the ini.
 
 Status: playable with keyboard and mouse or gamepad: intro movie, menus, pilot name, memory card saves, and

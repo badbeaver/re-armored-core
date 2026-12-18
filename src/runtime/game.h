@@ -18,7 +18,8 @@ typedef struct GameInfo {
     uint32_t lang_mask_ra, lang_beep_ra, lang_pad_ra;
     uint32_t music_deadline, music_now;
     uint32_t voice_seq;
-    uint32_t rank;    /* several discs in game/: the lowest rank plays (unless --disc) */
+    uint32_t rank;
+    uint32_t logo_shadow;   /* the garage's Raven's Nest logo has an offset copy (option hide_logo_shadow) */    /* several discs in game/: the lowest rank plays (unless --disc) */
     const struct RecompModule *modules;   /* the disc's recompiled code (recomp_modules.c) */
     const unsigned *module_count;
 } GameInfo;
@@ -29,5 +30,9 @@ extern const unsigned recomp_game_count;
 extern const GameInfo *g_game;
 #define GI g_game
 void runtime_select_game(const GameInfo *game);   /* runtime.c */
+/* for the settings overlay (C++): what the disc running has */
+int game_has_language_menu(void);
+int game_has_logo_copy(void);
+int game_screen_lines(void);   /* 256 (PAL) or 240 (NTSC) */
 
 #endif

@@ -514,7 +514,7 @@ static void seam_borders(const Vtx *v, int quad, int w, const Prim *p) {
 
 static void polygon(void) {
     uint32_t op = cmd[0] >> 24;
-    if (g_hide_logo_shadow && is_logo_shadow()) return;
+    if (g_hide_logo_shadow && GI->logo_shadow && is_logo_shadow()) return;
     int quad = op & 8, shaded = op & 0x10, textured = op & 4;
     int n = quad ? 4 : 3;
     Prim p = {shaded, textured, op & 1, op & 2, g.semi, 0, 0, 0, 0, 0, 0, 0};

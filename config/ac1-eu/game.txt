@@ -9,6 +9,7 @@ exe             SCES_008.42
 saves           saves     # memory cards: saves/card1.mcd, card2.mcd
 pal             1
 rank            1   # several discs in game/: the lowest plays
+logo_shadow     1   # the garage logo has an offset copy (option hide_logo_shadow)
 
 # Overlay slots: the engine (FDAT.T 205-208) and the scene modules
 engine_lo       0x8004B418
