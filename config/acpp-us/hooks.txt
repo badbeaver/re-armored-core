@@ -52,6 +52,8 @@ marker ov203 800511B0 exit
 marker ov203 800514F4 exit
 markdot ov203 800513D8 *8003BD00+30 exit
 hud ov203 8004F2F8 8018AC84 exit
+hudmid ov203 8005FC48 8018AC84 exit   # READY, GO, the result, the replay's captions; calls hud
+hudmid ov203 8005087C 8018AC84 exit   # the replay's YOU and COM labels
 
 # --- ov204
 player ov204 80075050 801D80E0 exit
@@ -90,6 +92,8 @@ marker ov205 80051280 exit
 marker ov205 800515C4 exit
 markdot ov205 800514A8 *8003BD00+30 exit
 hud ov205 8004F4FC 80193B7C exit
+hudmid ov205 80060FFC 80193B7C exit   # READY, GO, the result, the replay's captions; calls hud
+hudmid ov205 8005094C 80193B7C exit   # the replay's YOU and COM labels
 
 # --- ov206
 player ov206 80074B74 801C81A0 exit
@@ -109,3 +113,9 @@ marker ov206 80050948 exit
 marker ov206 80050C8C exit
 markdot ov206 80050B70 *8003BD00+30 exit
 hud ov206 8004EC70 80189FFC exit
+hudmid ov206 8005F3E0 80189FFC exit   # READY, GO, the result, the replay's captions; calls hud
+hudmid ov206 80050014 80189FFC exit   # the replay's YOU and COM labels
+
+# drawprim: the library's routine that sends one command straight to the GPU (a0). The pause
+#      screen draws its PAUSE with it: kept in proportion in 16:9 (wshud_prim).
+drawprim main 8002D814 exit

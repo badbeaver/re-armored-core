@@ -459,7 +459,7 @@ static void gl_triangle(const Vtx *a, const Vtx *b, const Vtx *c, const Prim *p)
  * element's anchor (see wshud.c). Not at 1x: its 4-pixel letters would lose a
  * column and become unreadable. */
 static int hud_anchor(int *anchor) {
-    return S > 1 && g_pkt_addr && wshud_anchor(g_pkt_addr, anchor);
+    return S > 1 && wshud_anchor(g_pkt_addr, anchor);
 }
 static void hud_narrow(Vtx *v, int anchor) {
     float x = (float)anchor + (float)(v->x - g.off_x - anchor) * 0.75f + (float)g.off_x;

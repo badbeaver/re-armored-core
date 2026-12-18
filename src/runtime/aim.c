@@ -253,6 +253,8 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         break;
     case HOOK_HUD: weapon_begin(addr); wshud_begin(addr); break;
     case HOOK_HUDMSG: wshud_begin(addr); break;
+    case HOOK_HUDMID: wshud_begin(addr); wshud_centre(); break;
+    case HOOK_DRAWPRIM: wshud_prim(c->r[4]); break;
     case HOOK_MAP: g_map = 1; break;
     case HOOK_MAPDRAW: if (g_map == 1) { g_map = 2; ac_idle = 1000; ws_update(); } break;
     /* (the allocator's pointer follows the word the packets hook names) */
@@ -325,6 +327,12 @@ static void packets_move(void) {
     mem_w32(first, at); mem_w32(first + 4, at + PKT_ROOM);
     at += PSX_RAM_SIZE / 2;
     mem_w32(second, at); mem_w32(second + 4, at + PKT_ROOM);
+    /* Phantasma still has its makers' warning for a nearly full buffer, which goes by the old
+     * size: 16:9 sets it off at once. An empty text shows nothing. */
+    static const char warning[] = "!!! WARNING PRIM OVER !!!";
+    const uint8_t *engine = mem_ptr(GI->engine_lo);
+    for (uint32_t i = 0; i < 0x1000; i += 4)
+        if (!memcmp(engine + i, warning, sizeof warning)) { mem_w8(GI->engine_lo + i, 0); break; }
 }
 
 void rc_hook_exit(Cpu *c, int id) {
@@ -337,7 +345,8 @@ void rc_hook_exit(Cpu *c, int id) {
     if (id == HOOK_DAMAGE) hit_end();
     if (id == HOOK_HUD) weapon_end();
     if (id == HOOK_MAP) { g_map = 0; ac_idle = 0; ws_update(); }   /* back in the mission */
-    if (id == HOOK_HUD || id == HOOK_HUDMSG) wshud_end();
+    if (id == HOOK_HUD || id == HOOK_HUDMSG || id == HOOK_HUDMID) wshud_end();
+    if (id == HOOK_DRAWPRIM) wshud_prim(0);
     if (id == HOOK_MARKER || id == HOOK_MARKDOT || id == HOOK_FLARE) marker_end(c, pkt_cur ? pkt_cur + 4 : 0);
     if (id == HOOK_TILEBOX && box_rec) {
         mem_w16(box_rec + 0x1A, box_top); mem_w16(box_rec + 0x22, box_bottom);

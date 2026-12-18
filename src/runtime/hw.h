@@ -170,9 +170,11 @@ extern uint32_t g_pkt_addr;          /* dma.c: the GPU linked-list packet being 
 /* wshud.c: the cockpit HUD keeps its proportions in widescreen */
 void wshud_begin(uint32_t alloc_ptr);
 void wshud_end(void);
+void wshud_centre(void);
+void wshud_prim(uint32_t pkt);
 void wshud_vblank(void);
 int wshud_recent(void);
-int wshud_anchor(uint32_t pkt, int *anchor);
+int wshud_anchor(uint32_t pkt, int *anchor);   /* pkt 0: not from a list */
 /* marker.c: lock markers stay on their target */
 void marker_begin(Cpu *c, uint32_t key, uint32_t vec, int smoothed, uint32_t alloc);
 void marker_end(Cpu *c, uint32_t alloc);

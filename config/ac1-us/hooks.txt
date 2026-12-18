@@ -145,3 +145,7 @@ map ov206 8008D69C exit
 mapdraw ov206 8008D3B0
 # flare: a lamp's glow (a0 = its record, starting with its position), placed the same way
 flare ov206 8005E434 exit
+
+# drawprim: the library's routine that sends one command straight to the GPU (a0). The pause
+#      screen draws its PAUSE with it: kept in proportion in 16:9 (wshud_prim).
+drawprim main 8002C588 exit

@@ -715,6 +715,24 @@ Steps:
    swaps the two for the keyboard, mouse and the gamepad's triggers and shoulders.
 4. The improvements per screen: 16:9 menus and missions, smooth motion, the target
    marker, the area map.
+   Done. Every menu page, the briefings, the first mission, an Arena match with its replay
+   and the area map looked at in 16:9 next to 4:3, with the GPU renderer. Most fitted as it
+   was. What didn't:
+   - READY, GO, WIN/LOSE, CONTINUE? and the replay's captions are drawn outside the HUD's
+     routine, and were 4/3 too wide. Hook `hudmid` (203, 205, 206) is like `hudmsg`, but
+     narrows everything around the centre: the captions are letters side by side, which the
+     thirds would pull apart, and the replay's YOU and COM labels are placed by the CPU as in
+     a 4:3 picture. Full-width fades are left alone; the HUD, called from inside, ends the
+     pass and starts its own.
+   - PAUSE, in AC1 as well: one polygon on the stack, sent with the library's DrawPrim and so
+     in no packet buffer. Hook `drawprim` (all three discs).
+   - "!!! WARNING PRIM OVER !!!" over the mission: the makers' own check for a packet buffer
+     less than 4 KB from full, by the old size. The buffers are larger here (see "Full packet
+     buffers"), so `packets_move` empties the text.
+   Smooth motion: the camera is known in nearly every picture, 89 to 100% of the moving
+   vertices matched; the marker stays on its target while turning. AC1 EU as before (9 of 9
+   pictures, the same card). Not run: 203, 204 (split screen: its HUD and READY stay wide) and
+   206, later missions and opponents, the WIN picture.
 5. Saves: Phantasma imports AC1 US saves from the memory card, so by default it uses
    saves-us/ too (AC1 US and Phantasma cards in one place, as on a console).
 6. Play test.

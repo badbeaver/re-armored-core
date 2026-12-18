@@ -2,7 +2,7 @@
  *
  * The widescreen hack narrows the 3D (GTE projection) to 3/4 and the host shows
  * the 4:3 frame stretched to 16:9, so 2D drawing comes out 4/3 too wide. The HUD
- * routines (hooks "hud" and "hudmsg", entry and exit) write its GPU packets one after another
+ * routines (hooks "hud", "hudmsg" and "hudmid", entry and exit) write its GPU packets one after another
  * from the game's packet allocator; on exit they are read back, grouped into
  * elements (packets whose rectangles overlap), and each element is given an anchor
  * by where its centre is: the left third keeps its left edge's place relative to
@@ -22,10 +22,11 @@ typedef struct {
     uint32_t addr[MAX_PKTS];
     int16_t anchor[MAX_PKTS];      /* screen x (before the drawing offset) */
 } HudList;
-#define LISTS 8                  /* a few frames of HUD and message passes */
+#define LISTS 16                 /* a few frames of HUD, message and caption passes */
 static HudList lists[LISTS];
 static int next_list;
 static uint32_t alloc_ptr_addr, start;
+static int centre;               /* this pass: everything goes by the centre */
 static int since_hud = 1000;     /* vblanks since the HUD routine last ran */
 
 typedef struct { int x0, y0, x1, y1; } Box;
@@ -33,10 +34,17 @@ typedef struct { int x0, y0, x1, y1; } Box;
 static uint32_t cur_alloc(void) { return mem_r32(mem_r32(alloc_ptr_addr) + 8) & (PSX_RAM_SPAN - 1); }
 
 void wshud_begin(uint32_t alloc_ptr) {
+    if (start) wshud_end();        /* the HUD, called by a routine with a pass of its own */
     alloc_ptr_addr = alloc_ptr;
     since_hud = 0;
     start = g_ws_now ? cur_alloc() : 0;
+    centre = 0;
 }
+
+/* After wshud_begin (hook "hudmid"): captions spread over the middle, letter by letter, which
+ * the thirds would pull apart, and labels the game places over an AC as in a 4:3 picture.
+ * Whatever fills the width (fades) is left alone. */
+void wshud_centre(void) { centre = 1; }
 
 static int sx11(uint32_t v) { v &= 0x7FF; return v >= 0x400 ? (int)v - 0x800 : (int)v; }
 
@@ -100,13 +108,14 @@ void wshud_end(void) {
     uint32_t end = cur_alloc();
     HudList *L = &lists[next_list];
     next_list = (next_list + 1) % LISTS;
+    int w = gpu_display_width();
     L->n = 0; L->age = 0; L->lo = start; L->hi = end;
     static Box box[MAX_PKTS];
     static int parent[MAX_PKTS];
     for (uint32_t p = start; p < end && L->n < MAX_PKTS;) {
         uint32_t len = mem_r32(p) >> 24;
         Box b;
-        if (packet_box(p, len, &b)) { L->addr[L->n] = p; box[L->n] = b; parent[L->n] = L->n; L->n++; }
+        if (packet_box(p, len, &b) && !(centre && b.x1 - b.x0 >= w - 1)) { L->addr[L->n] = p; box[L->n] = b; parent[L->n] = L->n; L->n++; }
         p += 4 + 4 * len;
     }
     start = 0;
@@ -128,11 +137,10 @@ void wshud_end(void) {
         if (box[i].x0 < e->x0) e->x0 = box[i].x0;
         if (box[i].x1 > e->x1) e->x1 = box[i].x1;
     }
-    int w = gpu_display_width();
     for (int i = 0; i < L->n; i++) {
         Box *e = &elem[find(parent, i)];
         int cx2 = e->x0 + e->x1;                     /* twice the centre */
-        L->anchor[i] = (int16_t)(cx2 * 3 < w * 2 ? 0 : cx2 * 3 > w * 4 ? w : w / 2);
+        L->anchor[i] = (int16_t)(centre ? w / 2 : cx2 * 3 < w * 2 ? 0 : cx2 * 3 > w * 4 ? w : w / 2);
     }
 }
 
@@ -142,7 +150,18 @@ void wshud_vblank(void) { for (int k = 0; k < LISTS; k++) lists[k].age++; if (si
  * are not updated. */
 int wshud_recent(void) { return since_hud < 10; }
 
+/* A command sent straight to the GPU (hook "drawprim", 0 on exit): the word PAUSE, a single
+ * polygon on the stack. In the middle, so by the centre; what fills the width stays. */
+static int prim, prim_anchor;
+void wshud_prim(uint32_t pkt) {
+    Box b;
+    int w = gpu_display_width();
+    prim = pkt && g_ws_now && packet_box(pkt, mem_r32(pkt) >> 24, &b) && b.x1 - b.x0 < w - 1;
+    prim_anchor = w / 2;
+}
+
 int wshud_anchor(uint32_t pkt, int *anchor) {
+    if (!pkt) { *anchor = prim_anchor; return prim; }
     pkt &= PSX_RAM_SPAN - 1;
     /* the newest pass whose packets cover this address (buffers get reused) */
     HudList *L = NULL;
