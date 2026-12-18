@@ -228,6 +228,8 @@ splat calls functions (harmless, never called).
 - Widescreen: RTPS/RTPT multiply the projected X by 3/4 before adding OFX; the host
   shows the picture 16:9. Widescreen is on while ACs are updated or the HUD was drawn
   in the last 10 frames (so the pause screen stays 16:9).
+  The pause screen draws nothing (the last mission picture stays up), and later the HUD
+  rule no longer covered it: now a frame with no GPU commands keeps the choice as it was.
   Culling: polygons are clipped by their (narrowed) screen positions, so the extra
   width is drawn; checked in the training arena by turning (walls, floor and pillars
   reach the 16:9 edges). Ov206 8005E584's per-object test (func_80068174) checks

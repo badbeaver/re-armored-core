@@ -139,6 +139,7 @@ extern int g_invincible, g_freeze_enemies;   /* debug settings (aim.c) */
 extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen;
 extern int g_map;                /* the area map is open (aim.c); 2: and being drawn */
 void ws_update(void);            /* host.c: which widescreen applies now */
+extern unsigned g_gpu_cmds;      /* gpu.c: GP0 commands so far */
 extern int g_ws_now;
 extern int g_gpu_renderer;     /* 1: draw the hi-res picture on the graphics card (glr.c) */
 extern int g_language;         /* language menu answer: 0-4 (english french german italian spanish), -1: ask */
