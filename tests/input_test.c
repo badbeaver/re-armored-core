@@ -22,6 +22,10 @@ int aim_active(void) { return in_control; }
 void aim_rate(float yaw, float pitch) { got_yaw += yaw; got_pitch += pitch; }
 static int in_mission = 1;
 int aim_in_mission(void) { return in_mission; }
+/* runtime.c stand-in: a disc with the European menu buttons */
+#include "game.h"
+static const GameInfo test_game;
+const GameInfo *g_game = &test_game;
 void input_mouse_buttons(uint32_t sdl_mask);
 void input_mouse_wheel(int dir);
 
