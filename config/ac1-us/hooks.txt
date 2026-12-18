@@ -4,13 +4,14 @@
 # plus OFF). Engines 206-208 were built separately, so each lists its own copy.
 #
 # player: the player AC's per-frame update (a0 = player object; heading at +0x12).
+#         GLOBAL = the player's own record (the first machine's).
 #         It runs the current state routine (+0x4C); the turning routine itself
 #         (ov206 80079E58) only runs while a turn button is held.
 #         The same routine runs for every machine. With freeze_enemies on, aim.c takes
 #         away an enemy's own routines (+0x4C: move, +0x58: fire) until it returns.
-player ov206 80078970 exit
-player ov207 80077798 exit
-player ov208 800775B8 exit
+player ov206 80078970 801A26B8 exit
+player ov207 80077798 8019B550 exit
+player ov208 800775B8 801AB748 exit
 # damage: a hit on a machine (a0 = machine; armour at +0x160, in quarter points). It
 #         lowers the armour and tells the machine (+0x5C), which starts its destruction
 #         at 0. With invincible on, aim.c puts the player's armour back afterwards.

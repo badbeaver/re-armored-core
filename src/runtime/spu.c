@@ -156,11 +156,11 @@ static void decode_block(Voice *vc) {
 
 /* Menu and garage music is sequenced: its notes are SPU voices like the effects. The game's
  * sound library notes per voice which sequence plays on it, 21h for single sounds. */
-#define VOICE_SEQ (GI->voice_seq)  /* main; 52 bytes per voice */
+#define VOICE_SEQ (GI->voice_seq)  /* main; voice_size bytes per voice */
 static int voice_kind(int n) {
     uint16_t seq;
     if (!VOICE_SEQ) return VOL_EFFECTS;
-    memcpy(&seq, mem_ptr(VOICE_SEQ + (uint32_t)n * 52), 2);
+    memcpy(&seq, mem_ptr(VOICE_SEQ + (uint32_t)n * GI->voice_size), 2);
     return seq == 0x21 ? VOL_EFFECTS : VOL_MUSIC;
 }
 

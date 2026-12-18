@@ -7,6 +7,7 @@ volume          SCUS-94182
 exe             SCUS_941.82
 saves           saves-us  # memory cards: saves-us/ (tools/convert_saves.py makes US cards of European ones)
 pal             0
+voice_size      52  # bytes per voice in the sound library's table (voice_seq)
 rank            0   # several discs in game/: the lowest plays (US first: its saves carry over to Project Phantasma)
 menu_back_circle 1  # menus: circle goes back, triangle shows more (keyboard and mouse keys are swapped to match)
 
@@ -25,10 +26,9 @@ scene_lo        0x801C4B40
 scene_hi        0x801D0000
 hplus_count     0x80039D20
 hplus_player    0x800411F7
-weapon_206      0x80040FB8
-weapon_207      0x8019D95C
-weapon_207_ptr  0x80039D18
+weapon_fixed    0x80040FB8
+weapon_fixed_hud 0x801A5F24
+weapon_ptr      0x80039D18
 music_deadline  0x80041BC4
 music_now       0x80049F94
 voice_seq       0x80040946
-player_obj      0x801A26B8

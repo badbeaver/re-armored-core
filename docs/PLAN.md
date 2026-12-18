@@ -693,6 +693,24 @@ Steps:
    mode, importing an AC1 save, sound.
 3. Carry over hooks and addresses from ac1-us with match_disc/port_disc where the code
    matches; check the rest by hand (Human Plus, weapon panel, music, voice table).
+   Done: config/acpp-us/hooks.txt (89 hooks) and the addresses in game.txt. match_disc does
+   not line these discs up (another compiler version, reworked code), so tools/match_funcs.py
+   compares each hooked routine with every function of every engine by its instructions; the
+   globals were read by hand. The records are laid out as in AC1. What the runtime assumed:
+   - One address for the player's machine. Each engine has its own, so it is now the `player`
+     hook's GLOBAL. AC1's engines 207 and 208 had the wrong one (mouse aim and invincible
+     would not have worked there); not tried, as they seem to be for matches by link cable.
+   - Which engine keeps the weapon in use at a fixed address (`weapon_fixed_hud`); the
+     others go through a pointer (`weapon_ptr`).
+   - 52 bytes per voice in the sound library's table; here 54 (`voice_size`).
+   Checked in the first mission (202) and an Arena match (205): mouse aim, invincible, freeze
+   enemies, Human Plus, aim assist hits, full detail, the area map's 16:9, skip intros,
+   weapon switching, the music/voices/effects volumes (each mutes only its own). Not run:
+   the hooks of 203, 204 and 206.
+   Found: a new game on the US discs (AC1 too) has circle for the left weapon and triangle
+   for switching weapons; Europe has them the other way round. The default keys and mouse
+   buttons follow Europe in missions. US cards made by tools/convert_saves.py may keep the
+   European layout, so a fixed swap would be wrong for them: read the layout from the game.
 4. The improvements per screen: 16:9 menus and missions, smooth motion, the target
    marker, the area map.
 5. Saves: Phantasma imports AC1 US saves from the memory card, so by default it uses

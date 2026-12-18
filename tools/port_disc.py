@@ -27,7 +27,7 @@ problems = []
 CODE_KEYS = {"lang_mask_ra": "ov205", "lang_beep_ra": "ov205", "lang_pad_ra": "ov205"}
 # hooks that only work together with a game.txt address: left out when it is missing
 NEEDS = {"langmenu": "lang_pad_ra", "langpad": "lang_pad_ra", "langmask": "lang_mask_ra", "langbeep": "lang_beep_ra"}
-DATA_KEYS = ["hplus_count", "hplus_player", "weapon_206", "weapon_207", "weapon_207_ptr",
+DATA_KEYS = ["hplus_count", "hplus_player", "weapon_fixed", "weapon_fixed_hud", "weapon_ptr",
              "music_deadline", "music_now", "voice_seq"]
 
 

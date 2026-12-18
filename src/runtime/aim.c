@@ -135,8 +135,9 @@ static uint32_t wpn_addr;
 static uint8_t wpn_chosen;
 
 static void weapon_begin(uint32_t global) {
-    uint32_t a = GI->weapon_206;
-    if (GI->weapon_207 && global == GI->weapon_207) { a = mem_r32(GI->weapon_207_ptr); if (!in_ram(a, 0x1A)) return; a += 0x18; }
+    /* one engine has the player's data at a fixed address, the others go through a pointer */
+    uint32_t a = GI->weapon_fixed;
+    if (GI->weapon_ptr && global != GI->weapon_fixed_hud) { a = mem_r32(GI->weapon_ptr); if (!in_ram(a, 0x1A)) return; a += 0x18; }
     if (!a) return;
     wpn_addr = a;
     wpn_chosen = (uint8_t)mem_r8(a + 1);
@@ -154,9 +155,11 @@ enum { PLAYER = 1, ENEMY = 2 };
 static uint32_t side(uint32_t obj) { return mem_r16(obj + 0x36) & 3; }
 /* The player's own machine. Others are on the player's side too (allies, the Guard Freight
  * Train cars, which run the same update): the side flag alone would hand them the player's
- * aim, so they turned with the mouse and left the track. */
+ * aim, so they turned with the mouse and left the track. Its record is the first of the
+ * mission's machines, elsewhere in each engine: the player hook's GLOBAL. */
+static uint32_t player_rec;
 static int is_player(uint32_t obj) {
-    return side(obj) == PLAYER && (!GI->player_obj || obj == GI->player_obj);
+    return side(obj) == PLAYER && (!player_rec || obj == player_rec);
 }
 
 /* Debug settings. A machine's record: flags at +0x36 (see side), +0x40 = FF
@@ -208,6 +211,7 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
          * (enemy ACs have flag 2 and their target, the player, at +0x48). */
         uint32_t obj = c->r[4];
         ac_idle = 0;
+        player_rec = addr;
         freeze_begin(obj);
         /* Test aid (AC_AUTOAIM=1): keep the player facing the last enemy AC, so
          * scripted runs can win fights and reach the garage. A number above 1 is the

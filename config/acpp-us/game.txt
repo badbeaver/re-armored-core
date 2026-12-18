@@ -1,6 +1,5 @@
 # Armored Core: Project Phantasma, USA (SLUS-00670): what the runtime needs to know about
-# this disc. docs/PLAN.md ("Project Phantasma") has what is known so far. No feature
-# addresses yet: everything that needs one is skipped.
+# this disc. docs/PLAN.md ("Project Phantasma") has what is known so far.
 
 title           Armored Core: Project Phantasma
 region          USA
@@ -36,3 +35,12 @@ small_entries   100-199
 small_bases     0x800904B0 0x8008F5D0 0x8008F828 0x800956F0
 small_lo        0x8008F5D0
 small_hi        0x80096EF0
+
+# Addresses for the features (tools/match_funcs.py and by hand; hooks.txt has the rest)
+hplus_count     0x8003BD24  # operations so far: the same steps as in Armored Core (1, 4, 6)
+hplus_player    0x80042743  # the copy in the player's data (+0x25B)
+weapon_fixed    0x80042500  # the weapon in use, then the one chosen (player's data +0x18)
+weapon_fixed_hud 0x801A16C4 # the hud hook's GLOBAL in the engine that uses that address (ov202)
+weapon_ptr      0x8003BD00  # the others go through the pointer to the player's data
+voice_seq       0x80046A60
+voice_size      54

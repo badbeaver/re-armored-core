@@ -15,14 +15,13 @@ typedef struct GameInfo {
     uint32_t engine_lo, engine_hi, scene_lo, scene_hi;
     uint32_t small_lo, small_hi;        /* Project Phantasma: small modules after the engine */
     uint32_t hplus_count, hplus_player;
-    uint32_t weapon_206, weapon_207, weapon_207_ptr;
+    uint32_t weapon_fixed, weapon_fixed_hud, weapon_ptr;
     uint32_t lang_mask_ra, lang_beep_ra, lang_pad_ra;
     uint32_t music_deadline, music_now;
-    uint32_t voice_seq;
+    uint32_t voice_seq, voice_size;     /* the sound library's voice table: each voice's sequence, bytes per voice */
     uint32_t rank;               /* several discs in game/: the lowest rank plays (unless --disc) */
     uint32_t logo_shadow;        /* the garage's Raven's Nest logo has an offset copy (option hide_logo_shadow) */
     uint32_t menu_back_circle;   /* menus: circle goes back, triangle shows more (the US disc; Europe: the other way) */
-    uint32_t player_obj;         /* the player's machine record: the first of the mission's machines */
     const struct RecompModule *modules;   /* the disc's recompiled code (recomp_modules.c) */
     const unsigned *module_count;
 } GameInfo;
