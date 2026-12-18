@@ -76,6 +76,15 @@ set_target_properties(player PROPERTIES OUTPUT_NAME "Armored Core")
 target_compile_definitions(player PRIVATE ACRECOMP_PLAYER)
 target_link_libraries(player PRIVATE runtime SDL3::SDL3)
 
+# The same program for Project Phantasma only, if its disc is built in: it starts that disc
+# although AC1's, also in game/, would come first.
+if(TARGET recomp_acpp_us)
+  add_executable(player_pp WIN32 src/main.c)
+  set_target_properties(player_pp PROPERTIES OUTPUT_NAME "Project Phantasma")
+  target_compile_definitions(player_pp PRIVATE ACRECOMP_PLAYER ACRECOMP_DISC="acpp-us")
+  target_link_libraries(player_pp PRIVATE runtime SDL3::SDL3)
+endif()
+
 # Gamepad mapping test against an SDL virtual gamepad (no hardware needed).
 add_executable(input_test tests/input_test.c src/runtime/input.c)
 target_include_directories(input_test PRIVATE src/runtime)

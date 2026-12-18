@@ -26,3 +26,6 @@ rem The release build also puts the player's program next to game\ and saves\.
 if /i not "%CONFIG%"=="release" exit /b 0
 copy /y "build\clang-cl\Release\Armored Core.exe" . >nul || exit /b 1
 echo Built "Armored Core.exe"
+if not exist "src\recomp\generated\acpp-us" exit /b 0
+copy /y "build\clang-cl\Release\Project Phantasma.exe" . >nul || exit /b 1
+echo Built "Project Phantasma.exe"

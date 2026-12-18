@@ -101,12 +101,19 @@ static const GameInfo *probe_disc(void) {
     return NULL;
 }
 
+#ifdef ACRECOMP_DISC
+static const char *const only_disc = ACRECOMP_DISC;   /* a program for one game: never plays another */
+#else
+static const char *const only_disc = NULL;
+#endif
+
 /* "Armored Core (Europe, SCES-00842)", for every disc built in */
 static void list_discs(char *out, size_t size) {
     out[0] = 0;
     for (unsigned g = 0; g < recomp_game_count; g++) {
         size_t n = strlen(out);
-        snprintf(out + n, size - n, "%s%s (%s, %s)", g ? (g + 1 == recomp_game_count ? " or " : ", ") : "",
+        if (only_disc && SDL_strcasecmp(only_disc, recomp_games[g]->id)) continue;
+        snprintf(out + n, size - n, "%s%s (%s, %s)", n ? (g + 1 == recomp_game_count ? " or " : ", ") : "",
                  recomp_games[g]->title, recomp_games[g]->region, recomp_games[g]->volume);
     }
 }
@@ -137,7 +144,7 @@ static int find_game(char *cue, size_t size) {
             for (int i = 0; i < n; i++) {
                 snprintf(path, sizeof path, "game/%s", names[i]);
                 const GameInfo *g = cdrom_open(path) ? probe_disc() : NULL;
-                if (!g) { if (!rc) rc = -1; continue; }
+                if (!g || (only_disc && SDL_strcasecmp(only_disc, g->id))) { if (!rc) rc = -1; continue; }
                 if (!best || disc_rank(g) < disc_rank(best)) { best = g; SDL_strlcpy(best_cue, path, sizeof best_cue); }
             }
             if (best) {

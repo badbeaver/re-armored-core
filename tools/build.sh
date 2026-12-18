@@ -10,3 +10,6 @@ cmake --build --preset "linux-$config"
 [ "$config" = release ] || exit 0
 cp "build/linux/Release/Armored Core" .
 echo 'Built "Armored Core"'
+[ -d src/recomp/generated/acpp-us ] || exit 0
+cp "build/linux/Release/Project Phantasma" .
+echo 'Built "Project Phantasma"'
