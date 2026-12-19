@@ -273,6 +273,12 @@ splat calls functions (harmless, never called).
   `drawdist` hook lifts the limit with full_detail. Remove Gun Emplacement Parts (US): trees
   on both islands from the drop-in, as far as the original shows them only close up; the
   game still makes 36-37 pictures per 100 vblanks with ~40% more vertices.
+- Pieces with a distance of their own (Project Phantasma): ov202 8005B0D4 draws the pieces of
+  scenery listed for the player's one, and leaves out those with flag 0x1000 (+0x30) that are
+  further away than +0x34 & 0xFFF; what stands on them goes too. In the first mission 273 of
+  321 have the flag, and 44 to 72 were left out. The `pieces` hook takes the flag away while
+  they are drawn, with full_detail. AC1 has the same code (US ov206 8005CE3C), not hooked:
+  whether its missions use the flag was not looked at.
 - Scenery boxes: a piece of scenery is drawn only if its box (in its record: y from +0x1A to
   +0x22) is on screen. Some boxes are too small in the game's data: the arena's trench
   pieces are 312 deep, their boxes 62; three sewer models are 250 too low at the top, one
@@ -747,3 +753,14 @@ Steps:
    what the first had saved (reproduced). Now every access first reads the file again if its
    time has changed. Not tried: the emblem files, Human Plus carried over.
 6. Play test.
+   Found and fixed so far:
+   - Objects appearing late in the first mission: see "Pieces with a distance of their own".
+   - Arena replays differed from the fight: the game records the buttons of every update and
+     plays the fight again from them, and the mouse and right stick turn the machine without
+     any. aim.c now keeps that movement too (hooks `replay`, `reptick`). Checked in one fight
+     won by scripted aim, the mouse moved during the replay: position, heading and armour the
+     same in all 1187 updates. Engines 203, 204 and 206 have the hooks but were not run.
+   - 4:3 after an Arena fight, while the replay loads: the last picture stays up for about 3
+     seconds, with no machine updated and only textures and palettes sent to the GPU. Those no
+     longer count as a new picture (gpu.c g_gpu_cmds), and drawing scenery counts as being in
+     a mission (hook `drawdist`).

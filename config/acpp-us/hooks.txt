@@ -119,3 +119,29 @@ hudmid ov206 80050014 80189FFC exit   # the replay's YOU and COM labels
 # drawprim: the library's routine that sends one command straight to the GPU (a0). The pause
 #      screen draws its PAUSE with it: kept in proportion in 16:9 (wshud_prim).
 drawprim main 8002D814 exit
+
+# Arena replays (aim.c): the game records each update's buttons and plays the fight again
+#      from them, but knows nothing of the mouse and stick's direct aim.
+# replay: sets up the recording or, when GLOBAL is not 0, the replay
+# reptick: stores one update's buttons / reads them back
+replay ov203 80076088 8003BCF2
+reptick ov203 80076184
+reptick ov203 80076210
+replay ov204 800756C0 8003BCF2
+reptick ov204 800757BC
+reptick ov204 80075848
+replay ov205 80077270 8003BCF2
+reptick ov205 80077338
+reptick ov205 800773C0
+replay ov206 8007528C 8003BCF2
+reptick ov206 80075388
+reptick ov206 80075414
+
+# pieces: draws the scenery that can be seen from the player's piece of it. Each piece may have
+#      a distance of its own beyond which it is left out, with what stands on it: lifted with
+#      full_detail (aim.c pieces_begin). GLOBAL = the table of pieces
+pieces ov202 8005B0D4 801BC328 exit
+pieces ov203 8005AD94 801A5438 exit
+pieces ov204 8005A0F4 801B46F0 exit
+pieces ov205 8005C148 801AE330 exit
+pieces ov206 8005A52C 801A47B0 exit

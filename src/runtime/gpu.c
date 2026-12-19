@@ -809,11 +809,14 @@ static int cmd_words(uint32_t w) {
  * saves VRAM to build/vram.bin at its end. */
 uint32_t g_pkt_addr;   /* the linked-list packet being sent (0: none) */
 static int tl_frame, tl_at = -2, tl_n = 1;   /* AC_GPULOG=FRAME[:COUNT] */
-unsigned g_gpu_cmds;   /* GP0 commands so far (host.c: did the game draw this frame?) */
+unsigned g_gpu_cmds;   /* GP0 commands that draw, so far (host.c: did the game draw this frame?) */
 
 static void exec(void) {
     uint32_t op = cmd[0] >> 24;
-    g_gpu_cmds++;
+    /* Pictures sent beside the screens (x < 320) are textures, and those of one line palettes:
+     * after an Arena fight the game loads some for seconds while the last picture stays up. */
+    if (op == 0x02 || (op >= 0x20 && op < 0xA0) ||
+        (op >= 0xA0 && op < 0xC0 && (cmd[1] & 1023) < 320 && cmd[2] >> 16 != 1)) g_gpu_cmds++;
     if (tl_at == -2) { const char *e = getenv("AC_GPULOG"); tl_at = e ? atoi(e) : -1; const char *c = e ? strchr(e, ':') : NULL; if (c) tl_n = atoi(c + 1); }
     if (tl_frame >= tl_at && tl_frame < tl_at + tl_n) { fprintf(stderr, "[gp0] f%d @%06X tp", tl_frame, g_pkt_addr); fprintf(stderr, "=%d,%d d=%d s=%d tw=%d,%d,%d,%d da=%d,%d-%d,%d off=%d,%d |", g.tp_x, g.tp_y, g.depth, g.semi, g.tw_mask_x, g.tw_mask_y, g.tw_off_x, g.tw_off_y, g.da_x1, g.da_y1, g.da_x2, g.da_y2, g.off_x, g.off_y); for (int k = 0; k < cmd_len; k++) fprintf(stderr, " %08X", cmd[k]); fprintf(stderr, "\n"); }
     if (op >= 0x20 && op < 0x40) { polygon(); return; }

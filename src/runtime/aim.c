@@ -86,13 +86,83 @@ static int take(float *p) {
     return d;
 }
 
+/* Replays (Project Phantasma's Arena): the game keeps the buttons of every update and plays
+ * the fight again from them. Movement that goes straight into the heading and the look angle
+ * is not among the buttons, so it is kept here, update by update, and given back in the
+ * replay, where the mouse and stick themselves do nothing.
+ * Hooks: "replay" when a fight or its replay is set up (GLOBAL: 0 = a fight), "reptick" for
+ * every update's buttons kept or read. While READY is up none are, and the pad is ignored. */
+static struct {
+    int mode;                        /* 0: not in a fight that is recorded, 1: recording, 2: playing */
+    int at, n, cap;                  /* the update now, how many are kept */
+    int due;                         /* this update's turn (1) and tilt (2) are still to come */
+    int16_t (*log)[2];
+} rep;
+
+static void replay_start(int playing) {
+    rep.mode = playing ? 2 : 1;
+    rep.at = -1;
+    rep.due = 0;
+    if (!playing) rep.n = 0;
+}
+
+static void replay_tick(void) {
+    if (!rep.mode) return;
+    rep.at++;
+    rep.due = 3;
+    if (rep.mode == 2) return;
+    if (rep.at >= rep.cap) {
+        int cap = rep.cap ? rep.cap * 2 : 8192;
+        void *p = realloc(rep.log, (size_t)cap * sizeof *rep.log);
+        if (!p) { rep.mode = 0; return; }
+        rep.log = p; rep.cap = cap;
+    }
+    rep.log[rep.at][0] = rep.log[rep.at][1] = 0;
+    rep.n = rep.at + 1;
+}
+
+/* Whole units to turn (axis 0) or tilt (1) by in this update. */
+static int movement(int axis) {
+    float *p = axis ? &pend_pitch : &pend_yaw;
+    if (!rep.mode) return take(p);
+    if (!(rep.due & (1 << axis))) {
+        if (!axis) pend_yaw = pend_pitch = 0;   /* the machine's update, with no buttons kept: READY */
+        return 0;                               /* (the look routine also runs for the opponent) */
+    }
+    rep.due &= ~(1 << axis);
+    if (rep.mode == 2) { *p = 0; return rep.at < rep.n ? rep.log[rep.at][axis] : 0; }
+    return rep.log[rep.at][axis] = (int16_t)take(p);
+}
+
+static int in_ram(uint32_t a, uint32_t len) { a &= 0x1FFFFFFFu; return a >= 0x10000u && a + len <= PSX_RAM_SIZE; }
+
 /* tilebox: the box of the piece of scenery being tested, while it is corrected */
 static uint32_t box_rec;             /* its record (0: not changed) */
 static uint32_t box_top, box_bottom;
 
-static uint32_t pkt_cur;             /* packets: see packets_move */
+/* pieces: the pieces of scenery that may be seen from the player's are drawn one after the
+ * other, except that one with flag 1000h (at +30) is left out beyond its own distance (+34).
+ * What stands on it (machines, crates) goes with it. While they are drawn, none has the flag. */
+#define PIECES 512                   /* a piece's number has 9 bits; 64 bytes each */
+static uint32_t pieces_at;
+static uint8_t piece_far[PIECES];
+static void pieces_begin(uint32_t table) {
+    pieces_at = 0;
+    if (!g_full_detail || !in_ram(table, PIECES * 64)) return;
+    pieces_at = table;
+    for (uint32_t i = 0; i < PIECES; i++) {
+        uint32_t a = table + i * 64 + 0x30, flags = mem_r32(a);
+        piece_far[i] = (flags & 0x1000) != 0;
+        if (piece_far[i]) mem_w32(a, flags & ~0x1000u);
+    }
+}
+static void pieces_end(void) {
+    for (uint32_t i = 0; pieces_at && i < PIECES; i++)
+        if (piece_far[i]) { uint32_t a = pieces_at + i * 64 + 0x30; mem_w32(a, mem_r32(a) | 0x1000); }
+    pieces_at = 0;
+}
 
-static int in_ram(uint32_t a, uint32_t len) { a &= 0x1FFFFFFFu; return a >= 0x10000u && a + len <= PSX_RAM_SIZE; }
+static uint32_t pkt_cur;             /* packets: see packets_move */
 
 /* Widen the box's y range to the model's (y is down; models are in quarter units).
  * Model: table entry -> file; file + its word 8 = the mesh: its number of versions at
@@ -226,17 +296,19 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         }
         if (autoaim && have && is_player(obj)) {
             double dx = ex - (int16_t)mem_r16(obj + 8), dz = ez - (int16_t)mem_r16(obj + 12);
-            mem_w16(obj + 0x12, (uint32_t)(int)(atan2(-dx, dz) * 4096.0 / 6.283185307));
+            pend_yaw = (float)(((int)(atan2(-dx, dz) * 4096.0 / 6.283185307) - (int)mem_r16(obj + 0x12)) << 20 >> 20);   /* (as the mouse would) */
         }
         if (!is_player(obj)) break;
         idle_frames = 0;
-        int d = take(&pend_yaw);
+        int d = movement(0);
         if (d) {
             mem_w16(obj + 0x12, mem_r16(obj + 0x12) + (uint32_t)d);
         }
         break;
     }
-    case HOOK_PACKETS: pkt_cur = addr; break;
+    case HOOK_PACKETS: pkt_cur = addr; rep.mode = 0; break;   /* (a mission or fight is set up) */
+    case HOOK_REPLAY: replay_start(mem_r8(addr) != 0); break;
+    case HOOK_REPTICK: replay_tick(); break;
     case HOOK_DAMAGE: hit_begin(c->r[4]); break;
     case HOOK_LOD:
         /* full_detail: always the detailed models (base 0), never the distant set */
@@ -245,8 +317,12 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         if (g_full_detail) mem_w32(c->r[29] + addr, 0);
         break;
     case HOOK_DRAWDIST:   /* a0: the mission's draw distance for objects (see hooks.txt) */
+        /* Scenery is being drawn, so this is still the mission, whether or not any machine is
+         * updated: after an Arena fight only the camera moves for a few seconds. */
+        if (!g_map) ac_idle = 0;
         if (g_full_detail) c->r[4] = 0x7FFFFFFF;
         break;
+    case HOOK_PIECES: pieces_begin(addr); break;
     case HOOK_TILEBOX:
         box_rec = 0;
         if (g_full_detail && c->r[5] == c->r[4] + 8) box_fix(c->r[4] - 0x18, addr);
@@ -298,7 +374,7 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         if (g_double_sided) gte_nocull_next();
         break;
     case HOOK_LOOK: {
-        int d = take(&pend_pitch);
+        int d = movement(1);
         if (d) {
             int p = (int16_t)mem_r16(addr) + d;
             if (p > 0x300) p = 0x300;
@@ -343,6 +419,7 @@ void rc_hook_exit(Cpu *c, int id) {
     }
     if (id == HOOK_PLAYER) freeze_end();
     if (id == HOOK_DAMAGE) hit_end();
+    if (id == HOOK_PIECES) pieces_end();
     if (id == HOOK_HUD) weapon_end();
     if (id == HOOK_MAP) { g_map = 0; ac_idle = 0; ws_update(); }   /* back in the mission */
     if (id == HOOK_HUD || id == HOOK_HUDMSG || id == HOOK_HUDMID) wshud_end();

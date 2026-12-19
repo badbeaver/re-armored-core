@@ -25,3 +25,6 @@
 #define HOOK_DRAWDIST 20
 #define HOOK_HUDMID 21
 #define HOOK_DRAWPRIM 22
+#define HOOK_REPLAY 23
+#define HOOK_REPTICK 24
+#define HOOK_PIECES 25
