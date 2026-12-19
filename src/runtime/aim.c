@@ -142,14 +142,22 @@ static uint32_t box_top, box_bottom;
 
 /* pieces: the pieces of scenery that may be seen from the player's are drawn one after the
  * other, except that one with flag 1000h (at +30) is left out beyond its own distance (+34).
- * What stands on it (machines, crates) goes with it. While they are drawn, none has the flag. */
+ * What stands on it (machines, crates) goes with it. While they are drawn, none has the flag.
+ * Those on screen are first noted in two lists on the stack, with room for 128 near and 192
+ * distant ones and no check: with more drawn they could overflow. So the lists go into the
+ * extra memory, behind the first packet buffer (see packets_move), with room for all. "piece":
+ * one is noted (a2, a3: where the ends of the lists are kept); "piecelist": one is read (a0). */
 #define PIECES 512                   /* a piece's number has 9 bits; 64 bytes each */
 static uint32_t pieces_at;
 static uint8_t piece_far[PIECES];
+#define PIECE_LIST(i) (0x80000000u + PSX_RAM_EXTRA + 0xF0000u + (i) * 0x8000u)   /* 24 bytes a piece */
+static uint32_t list_old[2];         /* the lists on the stack (0: not moved) */
+static int list_due;
 static void pieces_begin(uint32_t table) {
     pieces_at = 0;
     if (!g_full_detail || !in_ram(table, PIECES * 64)) return;
     pieces_at = table;
+    list_due = 1;
     for (uint32_t i = 0; i < PIECES; i++) {
         uint32_t a = table + i * 64 + 0x30, flags = mem_r32(a);
         piece_far[i] = (flags & 0x1000) != 0;
@@ -160,6 +168,23 @@ static void pieces_end(void) {
     for (uint32_t i = 0; pieces_at && i < PIECES; i++)
         if (piece_far[i]) { uint32_t a = pieces_at + i * 64 + 0x30; mem_w32(a, mem_r32(a) | 0x1000); }
     pieces_at = 0;
+    list_due = 0;
+    list_old[0] = list_old[1] = 0;
+}
+static void piece_lists_move(Cpu *c) {
+    if (!list_due) return;
+    list_due = 0;
+    for (int i = 0; i < 2; i++) {
+        list_old[i] = mem_r32(c->r[6 + i]);
+        mem_w32(c->r[6 + i], PIECE_LIST(i));
+    }
+}
+static void piece_list_read(Cpu *c) {
+    for (int i = 0; i < 2; i++)
+        if (list_old[i] && c->r[4] == list_old[i]) {
+            c->r[4] = PIECE_LIST(i);
+            return;
+        }
 }
 
 static uint32_t pkt_cur;             /* packets: see packets_move */
@@ -323,6 +348,8 @@ void rc_hook(Cpu *c, int id, uint32_t arg, uint32_t ind) {
         if (g_full_detail) c->r[4] = 0x7FFFFFFF;
         break;
     case HOOK_PIECES: pieces_begin(addr); break;
+    case HOOK_PIECE: piece_lists_move(c); break;
+    case HOOK_PIECELIST: piece_list_read(c); break;
     case HOOK_TILEBOX:
         box_rec = 0;
         if (g_full_detail && c->r[5] == c->r[4] + 8) box_fix(c->r[4] - 0x18, addr);

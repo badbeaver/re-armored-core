@@ -273,12 +273,15 @@ splat calls functions (harmless, never called).
   `drawdist` hook lifts the limit with full_detail. Remove Gun Emplacement Parts (US): trees
   on both islands from the drop-in, as far as the original shows them only close up; the
   game still makes 36-37 pictures per 100 vblanks with ~40% more vertices.
-- Pieces with a distance of their own (Project Phantasma): ov202 8005B0D4 draws the pieces of
-  scenery listed for the player's one, and leaves out those with flag 0x1000 (+0x30) that are
-  further away than +0x34 & 0xFFF; what stands on them goes too. In the first mission 273 of
-  321 have the flag, and 44 to 72 were left out. The `pieces` hook takes the flag away while
-  they are drawn, with full_detail. AC1 has the same code (US ov206 8005CE3C), not hooked:
-  whether its missions use the flag was not looked at.
+- Pieces with a distance of their own: US ov206 8005CE3C (Phantasma ov202 8005B0D4) draws the
+  pieces of scenery listed for the player's one, and leaves out those with flag 0x1000 (+0x30)
+  that are further away than +0x34 & 0xFFF; what stands on them goes too. Phantasma's first
+  mission left out 44 to 72 of 321, Remove Gun Emplacement Parts (US) 6 to 9 of 140 (a tower
+  on the sea wall appeared late). The `pieces` hook takes the flag away while they are drawn,
+  with full_detail.
+  Those on screen are first noted in two lists on the stack, for 128 near and 192 distant
+  pieces, unchecked. With everything drawn in 16:9 Phantasma's first mission came to 185, so
+  `piece` and `piecelist` move the lists to the extra memory behind the first packet buffer.
 - Scenery boxes: a piece of scenery is drawn only if its box (in its record: y from +0x1A to
   +0x22) is on screen. Some boxes are too small in the game's data: the arena's trench
   pieces are 312 deep, their boxes 62; three sewer models are 250 too low at the top, one

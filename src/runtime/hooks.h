@@ -28,3 +28,5 @@
 #define HOOK_REPLAY 23
 #define HOOK_REPTICK 24
 #define HOOK_PIECES 25
+#define HOOK_PIECE 26
+#define HOOK_PIECELIST 27

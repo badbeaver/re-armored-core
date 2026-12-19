@@ -140,8 +140,25 @@ reptick ov206 80075414
 # pieces: draws the scenery that can be seen from the player's piece of it. Each piece may have
 #      a distance of its own beyond which it is left out, with what stands on it: lifted with
 #      full_detail (aim.c pieces_begin). GLOBAL = the table of pieces
+# piece: notes one piece on screen, in the near or the distant list
+# piecelist: draws one of those lists
 pieces ov202 8005B0D4 801BC328 exit
+piece ov202 8005ABAC
+piecelist ov202 8005930C
+piecelist ov202 80061A7C
 pieces ov203 8005AD94 801A5438 exit
+piece ov203 8005A86C
+piecelist ov203 80058FCC
+piecelist ov203 80061218
 pieces ov204 8005A0F4 801B46F0 exit
+piece ov204 80059BCC
+piecelist ov204 8005832C
+piecelist ov204 800609FC
 pieces ov205 8005C148 801AE330 exit
+piece ov205 8005BC20
+piecelist ov205 8005A380
+piecelist ov205 800625CC
 pieces ov206 8005A52C 801A47B0 exit
+piece ov206 8005A004
+piecelist ov206 80058764
+piecelist ov206 800609A0

@@ -149,3 +149,21 @@ flare ov206 8005E434 exit
 # drawprim: the library's routine that sends one command straight to the GPU (a0). The pause
 #      screen draws its PAUSE with it: kept in proportion in 16:9 (wshud_prim).
 drawprim main 8002C588 exit
+
+# pieces: draws the scenery that can be seen from the player's piece of it. Each piece may have
+#      a distance of its own beyond which it is left out, with what stands on it: lifted with
+#      full_detail (aim.c pieces_begin). GLOBAL = the table of pieces
+# piece: notes one piece on screen, in the near or the distant list
+# piecelist: draws one of those lists
+pieces ov206 8005CE3C 801D0B68 exit
+piece ov206 8005C904
+piecelist ov206 8005AF90
+piecelist ov206 800639D8
+pieces ov207 8005C82C 801C40F0 exit
+piece ov207 8005C2F4
+piecelist ov207 8005A980
+piecelist ov207 80062E78
+pieces ov208 8005BFE0 801D4488 exit
+piece ov208 8005BAA8
+piecelist ov208 8005A134
+piecelist ov208 80062CB4
