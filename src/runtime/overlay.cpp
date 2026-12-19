@@ -14,6 +14,7 @@ extern "C" {
 int hplus_level(void);
 void hplus_set_level(int level);
 int game_has_language_menu(void);
+const char *game_title(void);
 int game_can_import(void);
 void memcard_slot2(int which);
 int memcard_slot2_now(void);
@@ -514,7 +515,9 @@ static void tab_gamepad(void) {
 
 static void tab_general(void) {
     checkbox("Pause when the window is in the background", "options", "pause_unfocused", true, nullptr);
-    checkbox("Show \"Playing Armored Core\" in Discord", "options", "discord", true,
+    char playing[96];
+    snprintf(playing, sizeof playing, "Show \"Playing %s\" in Discord", game_title());
+    checkbox(playing, "options", "discord", true,
              "Tells the Discord app on this computer that you are playing,\nand whether you are in a mission. Nothing is sent anywhere else.");
     static const char *const lang_names[] = {"Ask at every start", "English", "Fran\xC3\xA7" "ais", "Deutsch", "Italiano", "Espa\xC3\xB1ol"};
     static const char *const lang_keys[] = {"ask", "english", "french", "german", "italian", "spanish"};

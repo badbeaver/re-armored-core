@@ -1,17 +1,18 @@
-/* Discord: "Playing Armored Core" on the player's profile.
+/* Discord: "Playing Armored Core" (or whichever game runs) on the player's profile.
  *
  * Discord only recognises games whose program it knows, and this one is not among them. But
  * the Discord app on this computer accepts a status from any program over its local
  * connection (a named pipe on Windows, a socket on Linux): the "Rich Presence" protocol.
- * Nothing goes over the internet from here. The status names Discord's own entry for the PS1
- * Armored Core (its id below, from Discord's public list of detectable games), shows whether
- * a mission is on, and the time played.
+ * Nothing goes over the internet from here. The status names Discord's own entry for the
+ * PS1 game (its id is in game.txt, from Discord's public list of detectable games), shows
+ * whether a mission is on, and the time played.
  *
  * Protocol: frames of opcode (u32), length (u32), JSON. 0: handshake {"v":1,"client_id"},
  * answered by a READY event; 1: commands (SET_ACTIVITY), each answered. Closing the
  * connection clears the status. A thread does the talking, so a missing or busy Discord never
  * holds up the game; without Discord it tries again every 15 seconds. */
 #include "hw.h"
+#include "game.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,8 +31,6 @@ typedef HANDLE Conn;
 typedef int Conn;
 #define NO_CONN (-1)
 #endif
-
-#define CLIENT_ID "1440541706742137025"   /* Discord's "Armored Core" */
 
 extern int g_discord;           /* the option (input.c) */
 static SDL_AtomicInt want;                 /* 0: none, 1: menus, 2: mission */
@@ -124,11 +123,13 @@ static int set_activity(Conn c, int state, long long start) {
 static int SDLCALL worker(void *arg) {
     (void)arg;
     long long start = (long long)time(NULL);
+    char hello[80];
+    snprintf(hello, sizeof hello, "{\"v\":1,\"client_id\":\"%s\"}", GI->discord);
     for (;;) {
         while (!SDL_GetAtomicInt(&want)) SDL_Delay(500);
         Conn c = open_conn();
         char reply[256];
-        if (c == NO_CONN || !talk(c, 0, "{\"v\":1,\"client_id\":\"" CLIENT_ID "\"}", reply, sizeof reply) || !strstr(reply, "READY")) {
+        if (c == NO_CONN || !talk(c, 0, hello, reply, sizeof reply) || !strstr(reply, "READY")) {
             if (c != NO_CONN) close_conn(c);
             SDL_Delay(15000);
             continue;
@@ -154,7 +155,7 @@ void discord_vblank(void) {
     static int started;
     if (g_headless) return;
     SDL_SetAtomicInt(&want, !g_discord ? 0 : aim_in_mission() ? 2 : 1);
-    if (!started && g_discord) {
+    if (!started && g_discord && GI->discord) {
         started = 1;
         SDL_Thread *t = SDL_CreateThread(worker, "discord", NULL);
         if (t) SDL_DetachThread(t);

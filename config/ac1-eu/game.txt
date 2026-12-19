@@ -7,6 +7,7 @@ region          Europe
 volume          SCES-00842
 exe             SCES_008.42
 saves           saves     # memory cards: saves/card1.mcd, card2.mcd
+discord         1440541706742137025  # Discord's entry "Armored Core"
 pal             1
 rank            1   # several discs in game/: the lowest plays
 logo_shadow     1   # the garage logo has an offset copy (option hide_logo_shadow)

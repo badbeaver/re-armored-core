@@ -6,6 +6,7 @@ region          USA
 volume          SLUS-00670
 exe             SLUS_006.70
 saves           saves-phantasma  # cards of its own, so that AC1's saves leave room
+discord         1440541713327456427  # Discord's entry "Armored Core: Project Phantasma"
 import_saves    saves-us  # AC1 USA's cards: slot 2 can hold one (settings, General), to take a pilot over
 pal             0
 rank            2   # with AC1 in game/ too, AC1 plays unless --disc acpp-us

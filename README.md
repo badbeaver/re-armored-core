@@ -27,7 +27,7 @@ This project has been done with AI assistance.
 - An in-game settings menu (F1): graphics, CRT, sound volumes, controls, language
 - A second memory card, always inserted
 - Lock-on markers that stay on their target
-- "Playing Armored Core" in Discord (optional)
+- "Playing Armored Core" in Discord (optional; Project Phantasma under its own name)
 - Debug options: invincibility, frozen enemies, Human Plus level
 
 ## Graphics Comparison

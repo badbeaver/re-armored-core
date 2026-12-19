@@ -143,7 +143,7 @@ MENU_KEYS_INI
 "stick_look_speed = 16\n"
 "# pause the game while its window is minimised or in the background\n"
 "pause_unfocused = true\n"
-"# Show \"Playing Armored Core\" in Discord (talks only to the Discord app on this computer)\n"
+"# Show the game you are playing in Discord (talks only to the Discord app on this computer)\n"
 "discord = true\n"
 "# game language: english, french, german, italian or spanish (no language menu), or\n"
 "# ask for the menu at every start\n"
