@@ -5,7 +5,8 @@ title           Armored Core: Project Phantasma
 region          USA
 volume          SLUS-00670
 exe             SLUS_006.70
-saves           saves-us  # shared with AC1 USA: Phantasma imports its saves, as on a console
+saves           saves-phantasma  # cards of its own, so that AC1's saves leave room
+import_saves    saves-us  # AC1 USA's cards: slot 2 can hold one (settings, General), to take a pilot over
 pal             0
 rank            2   # with AC1 in game/ too, AC1 plays unless --disc acpp-us
 menu_back_circle 1  # menus: circle goes back, triangle shows more (as on AC1 USA)

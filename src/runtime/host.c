@@ -110,6 +110,16 @@ int host_add_ramdump(const char *spec) {
     n_ramdumps++;
     return 1;
 }
+/* Tests: --slot2 FRAME:WHICH changes the card in slot 2, as the settings do. */
+static struct { int frame, which; } swaps[8];
+static int n_swaps;
+int host_add_slot2(const char *spec) {
+    if (n_swaps >= 8 || sscanf(spec, "%d:%d", &swaps[n_swaps].frame, &swaps[n_swaps].which) != 2 ||
+        swaps[n_swaps].which < 0 || swaps[n_swaps].which > 2) return 0;
+    n_swaps++;
+    return 1;
+}
+
 static void do_ramdumps(int frame) {
     for (int i = 0; i < n_ramdumps; i++) {
         if (ramdumps[i].frame != frame) continue;
@@ -289,6 +299,7 @@ void host_present(const uint16_t *base, int stride, const int *rows, int x, int 
     TRACE("[frame] %d\n", frame_count);
     diag_tick(frame_count);
     do_ramdumps(frame_count);
+    for (int i = 0; i < n_swaps; i++) if (swaps[i].frame == frame_count) memcard_slot2(swaps[i].which);
     diag_frame(frame_rgba, w * h, frame_count, quiet_from);
     if (glr_ready() && !g_gl_frame) glr_frame_rgba(frame_rgba, w, h);
     if (!g_headless) {

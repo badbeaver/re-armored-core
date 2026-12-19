@@ -11,7 +11,9 @@
  *     --frames N       exit after N video frames
  *     --dump FILE.bmp  save the last frame when exiting
  *     --shots N        with --dump, also save FILE-NNNNN.bmp every N frames
- *     --saves DIR      memory card folder (default: the disc's, game.txt: saves, saves-us)
+ *     --saves DIR      memory card folder (default: the disc's, game.txt: saves, saves-us, saves-phantasma)
+ *     --import-saves DIR  the earlier game's folder (default: the disc's; none with --saves)
+ *     --slot2 F:N      from frame F slot 2 holds the earlier game's card N (1, 2; 0: its own)
  *     --disc ID        with several discs in game/, play this one (ac1-eu, ac1-us; default: the first)
  *     --trace-from N   start tracing at frame N
  *     --turbo          don't pace to 50 (60) fps (hold Tab for the same in a window)
@@ -52,7 +54,7 @@ void host_error(const char *text);
 void runtime_init(void);
 int runtime_function_count(void);
 int runtime_boot(const char *exe_path, const char *cue_path);
-void memcard_init(const char *dir);
+void memcard_init(const char *dir, const char *import_dir);
 void host_audio_close(void);
 
 extern int g_headless, g_frame_limit, g_trace;
@@ -70,6 +72,7 @@ void input_init(const char *ini_path);
 void input_set_graphics(const char *kv);
 int host_add_press(const char *spec);
 int host_add_ramdump(const char *spec);
+int host_add_slot2(const char *spec);
 int host_add_aim(const char *spec);
 
 #ifdef ACRECOMP_PLAYER
@@ -164,7 +167,7 @@ static int find_game(char *cue, size_t size) {
 }
 
 int main(int argc, char **argv) {
-    const char *exe = NULL, *cue = NULL, *saves_dir = NULL, *config = "acrecomp.ini";
+    const char *exe = NULL, *cue = NULL, *saves_dir = NULL, *import_dir = NULL, *config = "acrecomp.ini";
     int smoke = 0, cli_scale = 0, cli_widescreen = -1, cli_detail = -1, cli_subpixel = -1, cli_persp = -1, cli_double = -1, cli_renderer = -1, cli_aa = -1, cli_skip = -1, cli_lang = -2, cli_smooth = -1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--smoke")) smoke = 1;
@@ -178,6 +181,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--turbo")) g_turbo = 1;
         else if (!strcmp(argv[i], "--trace-from") && i + 1 < argc) g_trace_from = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--saves") && i + 1 < argc) saves_dir = argv[++i];
+        else if (!strcmp(argv[i], "--import-saves") && i + 1 < argc) import_dir = argv[++i];
+        else if (!strcmp(argv[i], "--slot2") && i + 1 < argc) {
+            if (!host_add_slot2(argv[++i])) { fprintf(stderr, "bad --slot2 %s\n", argv[i]); return 2; }
+        }
         else if (!strcmp(argv[i], "--press") && i + 1 < argc) {
             if (!host_add_press(argv[++i])) { fprintf(stderr, "bad --press %s\n", argv[i]); return 2; }
         }
@@ -253,7 +260,7 @@ int main(int argc, char **argv) {
         else fprintf(stderr, "[boot] disc not recognised; running %s\n", GI->id);
     }
     if (exe || cue) {
-        memcard_init(saves_dir ? saves_dir : GI->saves);
+        memcard_init(saves_dir ? saves_dir : GI->saves, import_dir ? import_dir : saves_dir ? NULL : GI->import_saves);
         if (!g_headless) input_init(config);
         else g_render_scale = 1;           /* tests compare pictures at the original size */
         if (cli_scale) g_render_scale = cli_scale;

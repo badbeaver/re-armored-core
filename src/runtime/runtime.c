@@ -173,6 +173,7 @@ static void use_game(const GameInfo *game) {
 }
 
 int game_has_language_menu(void) { return GI->lang_pad_ra != 0; }
+int game_can_import(void) { return GI->import_saves != NULL; }
 int game_has_logo_copy(void) { return GI->logo_shadow != 0; }
 int game_screen_lines(void) { return GI->pal ? 256 : 240; }
 

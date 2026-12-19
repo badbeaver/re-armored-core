@@ -30,6 +30,7 @@ __pycache__/
 # memory card images written by the runtime
 saves/
 saves-us/
+saves-phantasma/
 acrecomp.ini
 acrecomp.log
 

@@ -11,6 +11,7 @@ struct RecompModule;
 typedef struct GameInfo {
     const char *id, *title, *region, *volume, *exe;
     const char *saves;   /* the memory card folder (next to the program), unless --saves */
+    const char *import_saves;   /* the earlier game's folder, whose cards slot 2 can hold (or NULL) */
     int pal;
     uint32_t engine_lo, engine_hi, scene_lo, scene_hi;
     uint32_t small_lo, small_hi;        /* Project Phantasma: small modules after the engine */
@@ -35,6 +36,7 @@ extern const GameInfo *g_game;
 void runtime_select_game(const GameInfo *game);   /* runtime.c */
 /* for the settings overlay (C++): what the disc running has */
 int game_has_language_menu(void);
+int game_can_import(void);     /* slot 2 can hold the earlier game's cards */
 int game_has_logo_copy(void);
 int game_screen_lines(void);   /* 256 (PAL) or 240 (NTSC) */
 

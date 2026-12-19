@@ -52,7 +52,9 @@ void bios_take_irq(Cpu *c);
 void bios_vblank(void);
 void bios_post_event(uint32_t cls, uint32_t spec, int delay_frames);
 /* memory cards (memcard.c) */
-void memcard_init(const char *dir);
+void memcard_init(const char *dir, const char *import_dir);
+void memcard_slot2(int which);   /* 0: the game's own card, 1, 2: the earlier game's */
+int memcard_slot2_now(void);
 void memcard_info(uint32_t port);
 int memcard_sector(uint32_t port, uint32_t sector, uint32_t buf, int write);
 int32_t memcard_open(const char *path, uint32_t mode);

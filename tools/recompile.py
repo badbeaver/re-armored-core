@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # game.txt keys, in GameInfo's order (src/runtime/game.h): strings, then numbers
 STRINGS = ["title", "region", "volume", "exe", "saves"]
+OPTIONAL = ["import_saves"]
 NUMBERS = ["pal", "engine_lo", "engine_hi", "scene_lo", "scene_hi", "small_lo", "small_hi", "hplus_count", "hplus_player",
            "weapon_fixed", "weapon_fixed_hud", "weapon_ptr", "lang_mask_ra", "lang_beep_ra", "lang_pad_ra",
            "music_deadline", "music_now", "voice_seq", "voice_size", "rank", "logo_shadow", "menu_back_circle", "pad_layout"]
@@ -34,7 +35,7 @@ def game_info(disc: str, path: Path) -> str:
         key, _, value = line.partition(" ")
         if key in ("module", "scene_entries", "small_entries", "small_bases"):   # for tools/match_disc.py, make_scene_configs.py
             continue
-        if key not in STRINGS + NUMBERS:
+        if key not in STRINGS + OPTIONAL + NUMBERS:
             sys.exit(f"{path}:{n}: unknown key {key}")
         vals[key] = value.strip()
     for k in STRINGS:
@@ -46,6 +47,7 @@ def game_info(disc: str, path: Path) -> str:
            "extern const RecompModule %s_modules[];" % ns, "extern const unsigned %s_module_count;" % ns,
            "const GameInfo game_%s = {" % ns,
            '    "%s", %s,' % (disc, ", ".join('"%s"' % vals[k].replace('"', '\\"') for k in STRINGS))]
+    out += ['    %s, /* %s */' % ('"%s"' % vals[k] if k in vals else "0", k) for k in OPTIONAL]
     out += ["    %s, /* %s */" % (vals.get(k, "0"), k) for k in NUMBERS]
     out += ["    %s_modules, &%s_module_count," % (ns, ns), "};"]
     return "\n".join(out) + "\n"

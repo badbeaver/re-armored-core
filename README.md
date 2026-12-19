@@ -149,7 +149,9 @@ wsl -d Ubuntu -- env DISC=ac1-eu bash tools/split_build.sh main engine205 engine
 `--headless` (no window), `--frames N` (stop after N frames), `--dump FILE.bmp`
 (save the last frame), `--shots N` (with `--dump`, also save every Nth frame),
 `--press F:BUTTON` (scripted input for headless tests, e.g. `--press 320:cross`),
-`--turbo` (don't limit to 50/60 fps), `--saves DIR` (memory card folder, default `saves`, `saves-us` for the US disc),
+`--turbo` (don't limit to 50/60 fps), `--saves DIR` (memory card folder, default `saves`, `saves-us` for the US disc,
+`saves-phantasma` for Project Phantasma), `--import-saves DIR` and `--slot2 FRAME:N` (Phantasma: the folder
+with Armored Core's cards, and which of them, 1 or 2, slot 2 holds from a frame on; 0 = its own),
 `--disc ac1-eu|ac1-us` (with both discs in `game/`, which to play; default the US one, whose
 saves carry over to Project Phantasma),
 `--wav FILE` (record the audio, also headless), `--mute`, `--config FILE` (controls,
@@ -193,6 +195,19 @@ writes US copies of `saves/card1.mcd` and `card2.mcd` to `saves-us/` and leaves 
 as they are; a card already in `saves-us/` is never overwritten. The US game uses
 `saves-us/` by itself. For other cards or the other way round:
 `tools/convert_saves.py us|eu IN.mcd OUT.mcd` (needs Python 3).
+
+Project Phantasma has two cards of its own in `saves-phantasma/`, so full Armored Core cards
+never leave it without room. To take a pilot over from Armored Core (US saves, or converted
+European ones):
+
+1. Press F1 and set **General > Card in slot 2** to Armored Core's card 1 or 2.
+2. In the game, load the pilot from slot 2 (LOAD GAME, or SYSTEM > LOAD DATA).
+3. Save to slot 1.
+
+Armored Core's cards can only be read this way: saving to one gives "Save failed." Choose
+"This game's own card" to have slot 2 back; the next start does it too. Phantasma saves made
+on Armored Core's cards before it had its own are copied over at the first start, and the
+originals stay where they are.
 
 ## Settings
 Press **F1** (or Start + Select together on a gamepad) for the settings overlay: graphics,

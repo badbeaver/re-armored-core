@@ -742,8 +742,8 @@ Steps:
    vertices matched; the marker stays on its target while turning. AC1 EU as before (9 of 9
    pictures, the same card). Not run: 203, 204 (split screen: its HUD and READY stay wide) and
    206, later missions and opponents, the WIN picture.
-5. Saves: Phantasma imports AC1 US saves from the memory card, so by default it uses
-   saves-us/ too (AC1 US and Phantasma cards in one place, as on a console).
+5. Saves: Phantasma imports AC1 US saves from the memory card, so at first it used
+   saves-us/ too, as on a console. Now it has its own cards, see below.
    Done. The import worked as it was: LOAD GAME (title) and LOAD DATA (System) list AC1 US
    saves after Phantasma's own, converted European ones too. The pilot, the machine and its
    parts come along and 100,000 is added to the money; the ranking and the mission record
@@ -755,6 +755,17 @@ Steps:
    all of it at each save, so with AC1 and Phantasma open together the second to save wiped
    what the first had saved (reproduced). Now every access first reads the file again if its
    time has changed. Not tried: the emblem files, Human Plus carried over.
+   Own cards: two full AC1 cards left Phantasma no room, so it now has saves-phantasma/
+   (game.txt `saves`), and slot 2 can hold one of AC1's cards instead (`import_saves`, the
+   setting "Card in slot 2"), read only: memcard.c refuses every change to it. The choice is
+   not kept for the next start. At the first start, with no cards yet, the game's own saves on
+   AC1's cards are copied over. The game reads a card's list each time a slot is chosen, so it
+   needs no word of the change; but a list still on screen is the old card's, and an overwrite
+   from it would have hit a save of the same name on the new one. So nothing opens on the new
+   card until its files have been listed. A change waits while a file of the card is open.
+   Checked: the copy (same data), import from card 1 and save to slot 1, "Save failed." for a
+   new save and an overwrite on AC1's card (file unchanged), changes with the list open.
+   Master of Arena can use the same with Phantasma's cards.
 6. Play test.
    Found and fixed so far:
    - Objects appearing late in the first mission: see "Pieces with a distance of their own".

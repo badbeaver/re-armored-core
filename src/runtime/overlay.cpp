@@ -14,6 +14,9 @@ extern "C" {
 int hplus_level(void);
 void hplus_set_level(int level);
 int game_has_language_menu(void);
+int game_can_import(void);
+void memcard_slot2(int which);
+int memcard_slot2_now(void);
 int game_has_logo_copy(void);
 int game_screen_lines(void);
 extern int g_render_scale, g_linear_filter, g_widescreen, g_fullscreen, g_hide_logo_shadow, g_pause_unfocused, g_gpu_renderer, g_antialias, g_skip_intros, g_interp;
@@ -526,6 +529,16 @@ static void tab_general(void) {
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", help);
             },
             "With a language chosen, the language menu at the start is skipped.\nTakes effect at the next start.");
+    only_on(game_can_import(), "Project Phantasma can take a pilot over from Armored Core's cards this way.",
+            [](const char *help) {
+                static const char *const cards[] = {"This game's own card", "Armored Core (USA), card 1", "Armored Core (USA), card 2"};
+                int now = memcard_slot2_now();
+                if (ImGui::Combo("Card in slot 2", &now, cards, 3)) memcard_slot2(now);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", help);
+            },
+            "To take a pilot over from Armored Core: choose its card here, load the pilot\n"
+            "from slot 2 in the game, then save to slot 1. Armored Core's cards can only\n"
+            "be read. The game's own card is back in slot 2 at the next start.");
     checkbox("Skip intros", "options", "skip_intros", true,
              "Go straight to the title screen (no Sony and From Software logos, no opening\nmovie; on the European disc, after the piracy notice and the language menu).\nTakes effect at the next start.");
     ImGui::Spacing();
