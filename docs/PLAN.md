@@ -735,4 +735,15 @@ Steps:
    206, later missions and opponents, the WIN picture.
 5. Saves: Phantasma imports AC1 US saves from the memory card, so by default it uses
    saves-us/ too (AC1 US and Phantasma cards in one place, as on a console).
+   Done. The import worked as it was: LOAD GAME (title) and LOAD DATA (System) list AC1 US
+   saves after Phantasma's own, converted European ones too. The pilot, the machine and its
+   parts come along and 100,000 is added to the money; the ranking and the mission record
+   start anew. Phantasma saves under its own name (BASLUS-00670), so AC1's saves stay, and
+   AC1 lists only its own. A card with 15 saves has no room ("Not enough space on Memory
+   Card."): use the other slot. Checked: first save on a blank card, a new save next to AC1's,
+   overwriting, loading from both menus, the imported machine in an Arena match.
+   Fixed: two programs on the same cards. memcard.c read a card once at the start and wrote
+   all of it at each save, so with AC1 and Phantasma open together the second to save wiped
+   what the first had saved (reproduced). Now every access first reads the file again if its
+   time has changed. Not tried: the emblem files, Human Plus carried over.
 6. Play test.

@@ -4,6 +4,8 @@
  * emulators use), kept in the saves folder as card1.mcd / card2.mcd and written
  * back after every change. Both are always inserted: a blank formatted card is created
  * where the file is missing. (One that isn't a card image is left alone, its slot empty.)
+ * Armored Core (USA) and Project Phantasma share their cards and can run at the same time, so
+ * every access first takes over what another program has written to the file since.
  *
  * Two interfaces are covered:
  *  - libcard's low-level calls (_card_info, _card_load, _card_read, _card_write),
@@ -17,6 +19,7 @@
  * checksum of its first 127 bytes. */
 #include "hw.h"
 
+#include <SDL3/SDL.h>
 #include <string.h>
 #ifdef _WIN32
 #include <direct.h>
@@ -42,6 +45,7 @@ void bios_post_event(uint32_t cls, uint32_t spec, int delay_frames);
 static uint8_t card[2][CARD_SIZE];
 static int present[2];
 static char card_path[2][1024];
+static SDL_Time card_time[2];            /* the file's, when we last read or wrote it */
 
 /* ---- image handling ------------------------------------------------------------- */
 
@@ -70,11 +74,38 @@ static void format_card(uint8_t *c) {
     memcpy(c + 63 * FRAME, c, FRAME);              /* write-test frame mirrors the header */
 }
 
+static SDL_Time file_time(int slot) {
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(card_path[slot], &info) ? info.modify_time : 0;
+}
+
+/* Read the card again if its file has changed. A file that is being written just now is short
+ * for a moment; one that stays so (or is gone) leaves our copy as it is. */
+static void refresh(int slot) {
+    static uint8_t now[CARD_SIZE];
+    if (!present[slot]) return;
+    for (int tries = 0; tries < 20; tries++) {
+        SDL_Time t = file_time(slot);
+        if (!t || t == card_time[slot]) return;
+        FILE *f = fopen(card_path[slot], "rb");
+        size_t n = f ? fread(now, 1, CARD_SIZE, f) : 0;
+        if (f) fclose(f);
+        if (n == CARD_SIZE && t == file_time(slot)) {
+            memcpy(card[slot], now, CARD_SIZE);
+            card_time[slot] = t;
+            fprintf(stderr, "[card] slot %d: changed by another program, read again\n", slot + 1);
+            return;
+        }
+        SDL_Delay(5);
+    }
+}
+
 static void save_card(int slot) {
     FILE *f = fopen(card_path[slot], "wb");
     if (!f) { fprintf(stderr, "[card] can't write %s\n", card_path[slot]); return; }
     fwrite(card[slot], 1, CARD_SIZE, f);
     fclose(f);
+    card_time[slot] = file_time(slot);
 }
 
 /* Make sure the saves folder exists before the first write. */
@@ -99,6 +130,7 @@ void memcard_init(const char *dir) {
         if (f) {
             present[s] = fread(card[s], 1, CARD_SIZE, f) == CARD_SIZE;
             fclose(f);
+            card_time[s] = file_time(s);
             if (!present[s]) fprintf(stderr, "[card] %s is not a 128 KB card image; slot %d left empty\n", card_path[s], s + 1);
         } else {
             format_card(card[s]);
@@ -203,6 +235,7 @@ int32_t memcard_open(const char *path, uint32_t mode) {
     const char *name;
     int slot = parse_dev(path, &name);
     if (slot < 0 || !present[slot]) return -1;
+    refresh(slot);
     int first = find_file(slot, name);
     if (mode & 0x200) { /* O_CREAT: block count in the upper 16 bits */
         if (first >= 0) return -1;
@@ -222,6 +255,7 @@ int32_t memcard_open(const char *path, uint32_t mode) {
 int32_t memcard_rw(uint32_t fd, uint32_t buf, uint32_t len, int write) {
     Handle *h = get_fd(fd);
     if (!h) return -1;
+    refresh(h->slot);
     if (h->pos + len > h->size) len = h->pos < h->size ? h->size - h->pos : 0;
     for (uint32_t i = 0; i < len; i++) {
         long off = file_offset(h->slot, h->first, h->pos + i);
@@ -287,6 +321,7 @@ uint32_t memcard_firstfile(const char *path, uint32_t dirent) {
     const char *name;
     int slot = parse_dev(path, &name);
     if (slot < 0 || !present[slot]) return 0;
+    refresh(slot);
     search_slot = slot; search_next = 1;
     snprintf(search_pat, sizeof search_pat, "%s", *name ? name : "*");
     return search(dirent);
@@ -298,6 +333,7 @@ int memcard_erase(const char *path) {
     const char *name;
     int slot = parse_dev(path, &name);
     if (slot < 0 || !present[slot]) return 0;
+    refresh(slot);
     int first = find_file(slot, name);
     if (first < 0) return 0;
     delete_file(slot, first);
@@ -308,6 +344,7 @@ int memcard_rename(const char *from, const char *to) {
     const char *n1, *n2;
     int s1 = parse_dev(from, &n1), s2 = parse_dev(to, &n2);
     if (s1 < 0 || s1 != s2 || !present[s1]) return 0;
+    refresh(s1);
     int first = find_file(s1, n1);
     if (first < 0 || find_file(s1, n2) >= 0) return 0;
     uint8_t *f = dir_frame(s1, first);
@@ -339,6 +376,7 @@ int memcard_sector(uint32_t port, uint32_t sector, uint32_t buf, int write) {
     int slot = port_slot(port);
     if (!present[slot]) { bios_post_event(SWCARD, EV_TIMEOUT, 1); return 1; }
     if (sector >= CARD_SIZE / FRAME) { bios_post_event(SWCARD, EV_ERROR, 1); return 0; }
+    refresh(slot);
     uint8_t *f = card[slot] + sector * FRAME;
     for (int i = 0; i < FRAME; i++) {
         if (write) f[i] = (uint8_t)mem_r8(buf + i);
